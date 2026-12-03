@@ -8,7 +8,7 @@ import { getUserBySub } from "@/lib/users";
 
 export const instant = false;
 
-type Round = { id: string; accepted: number; finished_at: string | null };
+type Round = { id: string; accepted: number; bonus: number; finished_at: string | null };
 type Submission = { id: string; label: number; key_28: string | null; status: string };
 
 export default async function ResultPage({ params }: { params: Promise<{ id: string }> }) {
@@ -33,7 +33,7 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
   );
 
   const accepted = submissions.filter((row) => row.status === "accepted").length;
-  const xp = accepted * 10 + (accepted >= 10 ? 20 : 0);
+  const xp = accepted * 10 + (round.bonus ?? 0);
 
   return (
     <main className="field field--yellow result-page">

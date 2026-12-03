@@ -40,6 +40,7 @@ DEFINE FIELD IF NOT EXISTS started_at ON round TYPE datetime DEFAULT time::now()
 DEFINE FIELD IF NOT EXISTS finished_at ON round TYPE option<datetime>;
 DEFINE FIELD IF NOT EXISTS accepted ON round TYPE int DEFAULT 0;
 DEFINE FIELD IF NOT EXISTS skipped ON round TYPE int DEFAULT 0;
+DEFINE FIELD IF NOT EXISTS bonus ON round TYPE int DEFAULT 0;
 
 DEFINE TABLE IF NOT EXISTS submission SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS user ON submission TYPE record<user>;

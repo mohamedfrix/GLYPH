@@ -7,6 +7,7 @@ import { dbAll, dbOne } from "@/lib/db";
 type RoundRecord = {
   id: string;
   accepted: number;
+  bonus: number;
   finished_at: string | null;
 };
 
@@ -42,10 +43,10 @@ export async function POST(
   const bonus = accepted >= 10 ? 20 : 0;
 
   if (!round.finished_at) {
-    await dbOne(`UPDATE round SET finished_at = time::now(), accepted = $accepted WHERE id = type::record($round);`, {
-      round: id,
-      accepted,
-    });
+    await dbOne(
+      `UPDATE round SET finished_at = time::now(), accepted = $accepted, bonus = $bonus WHERE id = type::record($round);`,
+      { round: id, accepted, bonus },
+    );
     if (bonus > 0) {
       await dbOne(`UPDATE user SET xp = xp + $bonus WHERE id = type::record($user);`, {
         user: user.id,
@@ -63,11 +64,13 @@ export async function POST(
     { round: id },
   );
 
+  const awardedBonus = round.finished_at ? round.bonus : bonus;
+
   return NextResponse.json({
     roundId: id,
     accepted,
-    bonus,
-    xp: accepted * 10 + bonus,
+    bonus: awardedBonus,
+    xp: accepted * 10 + awardedBonus,
     submissions,
   });
 }
