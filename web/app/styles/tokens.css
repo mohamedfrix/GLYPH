@@ -1,0 +1,170 @@
+:root {
+  /* GLYPH tokens · B3 colour and type · status: approved */
+  /* Fields: one per page */
+  --field-yellow: #FFD43B;
+  --field-lavender: #C9B8FF;
+  --field-peach: #FFB38A;
+  --field-mint: #B7E4A8;
+  --field-sky: #A9D6FF;
+  --field-pink: #FFB3D1;
+
+  /* Core */
+  --paper: #FFF8E7;
+  --paper-2: #F3EAD3;
+  --ink: #111111;
+  --ink-soft: #2B2B2B;
+  --magenta: #FF3EA5;
+  --blue: #3D7BFF;
+  --green: #3ECF6B;
+  --coral: #FF5A5F;
+  --orange: #FF8A3D;
+
+  /* Special: mascot-cyan is ORACLE/3D only, never UI fill or text */
+  --mascot-cyan: #00E5FF;
+  --canvas: #0B0B0B;
+  --canvas-ink: #FFF8E7;
+
+  /* Text shades: text on paper and paper-2 only; bright tokens stay for fills and meters */
+  --blue-text: #1A4FD1;
+  --coral-text: #B3261E;
+  --green-text: #137333;
+  --orange-text: #A84A0C;
+
+  /* Disabled */
+  --disabled-fill: #F3EAD3;
+  --disabled-border: #8A8476;
+  --disabled-text: #736C5F;
+
+  /* Semantic roles */
+  --primary: var(--magenta);
+  --on-primary: var(--ink);
+  --success: var(--green);
+  --success-text: var(--green-text);
+  --error: var(--coral);
+  --error-text: var(--coral-text);
+  --error-border: var(--coral-text);
+  --warning: var(--orange);
+  --warning-text: var(--orange-text);
+  --info: var(--blue);
+  --link: var(--blue-text);
+  --focus: var(--blue);
+
+  /* Families */
+  --font-display: "Archivo Black", "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Archivo", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-hand: "Caveat", "Comic Sans MS", cursive;
+
+  /* Type scale: fluid between 390 and 1440 px */
+  --fs-display-xl: clamp(64px, 35.77px + 7.238vw, 140px);
+  --lh-display-xl: 0.86;
+  --ls-display-xl: -0.02em;
+  --fs-display-l: clamp(56px, 41.14px + 3.810vw, 96px);
+  --lh-display-l: 0.9;
+  --ls-display-l: -0.02em;
+  --fs-display-m: clamp(48px, 39.09px + 2.286vw, 72px);
+  --lh-display-m: 0.92;
+  --ls-display-m: -0.02em;
+  --fs-h1: clamp(40px, 34.06px + 1.524vw, 56px);
+  --lh-h1: 0.95;
+  --ls-h1: -0.02em;
+  --fs-h2: clamp(32px, 29.03px + 0.762vw, 40px);
+  --lh-h2: 1.0;
+  --ls-h2: -0.02em;
+  --fs-h3: clamp(24px, 22.51px + 0.381vw, 28px);
+  --lh-h3: 1.1;
+  --ls-h3: -0.02em;
+  --fs-body: clamp(17px, 16.63px + 0.095vw, 18px);
+  --lh-body: 1.5;
+  --ls-body: 0em;
+  --fs-caption: 15px;
+  --lh-caption: 1.5;
+  --ls-caption: 0em;
+  --fs-label: 13px;
+  --lh-label: 1.3;
+  --ls-label: 0.06em;
+  --fs-button: 16px;
+  --lh-button: 1.0;
+  --ls-button: 0.02em;
+  --fs-chip: 13px;
+  --lh-chip: 1.0;
+  --ls-chip: 0.02em;
+  --fs-number-l: clamp(56px, 50.06px + 1.524vw, 72px);
+  --lh-number-l: 0.9;
+  --ls-number-l: -0.02em;
+  --fs-number: clamp(17px, 16.63px + 0.095vw, 18px);
+  --lh-number: 1.3;
+  --ls-number: 0em;
+  --fs-hand: clamp(22px, 21.26px + 0.190vw, 24px);
+  --lh-hand: 1.0;
+  --ls-hand: 0em;
+
+  /* Lines, radii, shadows */
+  --border: 3px solid var(--ink);
+  --border-sm: 2px solid var(--ink);
+  --r-micro: 6px;
+  --r-chip: 12px;
+  --r-control: 16px;
+  --r-tile: 20px;
+  --r-card: 24px;
+  --r-panel: 28px;
+  --r-pill: 999px;
+  --shadow: 8px 8px 0 var(--ink);
+  --shadow-hover: 6px 6px 0 var(--ink);
+  --shadow-pressed: 2px 2px 0 var(--ink);
+  --shadow-modal: 12px 12px 0 var(--ink);
+  --focus-ring: 0 0 0 8px var(--ink);
+}
+
+/* Type roles */
+.t-display-xl { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-display-xl); line-height: var(--lh-display-xl); letter-spacing: var(--ls-display-xl); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-display-l { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-display-l); line-height: var(--lh-display-l); letter-spacing: var(--ls-display-l); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-display-m { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-display-m); line-height: var(--lh-display-m); letter-spacing: var(--ls-display-m); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-h1 { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-h1); line-height: var(--lh-h1); letter-spacing: var(--ls-h1); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-h2 { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-h2); line-height: var(--lh-h2); letter-spacing: var(--ls-h2); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-h3 { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-h3); line-height: var(--lh-h3); letter-spacing: var(--ls-h3); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-body { font-family: var(--font-body); font-weight: 600; font-size: var(--fs-body); line-height: var(--lh-body); letter-spacing: var(--ls-body); }
+.t-caption { font-family: var(--font-body); font-weight: 600; font-size: var(--fs-caption); line-height: var(--lh-caption); letter-spacing: var(--ls-caption); }
+.t-label { font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-label); line-height: var(--lh-label); letter-spacing: var(--ls-label); text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.t-button { font-family: var(--font-body); font-weight: 800; font-size: var(--fs-button); line-height: var(--lh-button); letter-spacing: var(--ls-button); text-transform: uppercase; }
+.t-chip { font-family: var(--font-body); font-weight: 800; font-size: var(--fs-chip); line-height: var(--lh-chip); letter-spacing: var(--ls-chip); text-transform: uppercase; }
+.t-number-l { font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-number-l); line-height: var(--lh-number-l); letter-spacing: var(--ls-number-l); font-variant-numeric: tabular-nums; }
+.t-number { font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-number); line-height: var(--lh-number); letter-spacing: var(--ls-number); font-variant-numeric: tabular-nums; }
+.t-hand { font-family: var(--font-hand); font-weight: 700; font-size: var(--fs-hand); line-height: var(--lh-hand); letter-spacing: var(--ls-hand); }
+
+body { font-family: var(--font-body); font-weight: 600; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+a, .link { color: var(--link); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--ink); text-decoration-color: var(--blue); text-decoration-thickness: 3px; }
+
+/* Focus: 4px blue ring, 2px offset, 2px ink halo outside it (outer bound 8px) so it passes 3:1 on every field */
+:focus-visible { outline: 4px solid var(--focus); outline-offset: 2px; box-shadow: var(--focus-ring); }
+
+/* Buttons */
+.btn { height: 56px; padding: 0 24px; border: var(--border); border-radius: var(--r-control); box-shadow: var(--shadow);
+  font: 800 var(--fs-button)/1 var(--font-body); letter-spacing: var(--ls-button); text-transform: uppercase; color: var(--ink);
+  background: var(--paper); transition: transform 120ms ease-out, box-shadow 120ms ease-out; }
+.btn--primary { background: var(--primary); }
+.btn--danger { background: var(--error); }
+.btn:hover { transform: translate(2px, 2px); box-shadow: var(--shadow-hover); }
+.btn:active { transform: translate(6px, 6px); box-shadow: var(--shadow-pressed); }
+.btn:focus-visible { box-shadow: var(--shadow), var(--focus-ring); }
+.btn:disabled { background: var(--disabled-fill); border-color: var(--disabled-border); color: var(--disabled-text); box-shadow: none; transform: none; }
+@media (max-width: 599px) { .btn { height: 52px; } }
+
+/* Inputs */
+.input { height: 56px; padding: 0 16px; background: var(--paper-2); border: var(--border); border-radius: var(--r-control); font: 600 var(--fs-body) var(--font-body); color: var(--ink); }
+.input:hover { background: var(--paper); }
+.input:focus-visible { background: var(--paper); }
+.input[aria-invalid="true"] { border-color: var(--error-border); }
+.input:disabled { border-color: var(--disabled-border); color: var(--disabled-text); }
+.field-error { font: 600 var(--fs-caption)/var(--lh-caption) var(--font-body); color: var(--error-text); }
+
+/* Tabs and chips */
+.tab { height: 48px; padding: 0 18px; border: var(--border); border-radius: var(--r-pill); background: var(--paper); font: 800 var(--fs-button)/1 var(--font-body); text-transform: uppercase; }
+.tab:hover { background: var(--paper-2); }
+.tab[aria-selected="true"] { background: var(--primary); }
+.chip { height: 32px; padding: 0 14px; border: var(--border-sm); border-radius: var(--r-pill); background: var(--paper); font: 800 var(--fs-chip)/1 var(--font-body); text-transform: uppercase; }
+.chip:hover { background: var(--paper-2); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+@media (prefers-reduced-motion: reduce) { .btn, .btn:hover, .btn:active { transition: none; transform: none; } }
