@@ -58,7 +58,7 @@ const plexArabic = IBM_Plex_Sans_Arabic({
 export const metadata: Metadata = {
   title: "GLYPH — teach the machine",
   description:
-    "Draw digits, train a tiny AI in your browser, and watch ORACLE learn. An AI arcade for ENSIA Lab 8.",
+    "Draw digits, train a tiny AI in your browser, and watch ORACLE learn. A public AI arcade for the browser.",
   icons: {
     icon: "/brand/app-icon/B2-appicon-32.png",
     apple: "/brand/app-icon/B2-appicon-192.png",

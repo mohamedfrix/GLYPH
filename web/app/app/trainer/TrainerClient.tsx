@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import ConsentBanner from "@/components/ConsentBanner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LayersModel } from "@tensorflow/tfjs";
 import { useT } from "@/components/I18nProvider";
 
 type Tf = typeof import("@tensorflow/tfjs");
-type Sample = { label: number; values: Float32Array };
+type Sample = { label: number; values: Float32Array; source: "starter" | "user" };
 type Preset = "seedling" | "lab" | "wide";
 type Layer =
   | { id: number; type: "conv"; filters: number; kernel: number }
@@ -44,7 +43,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function pixelsFrom(image: HTMLImageElement, rotate = 0, scale = 1, dx = 0, dy = 0): Float32Array {
+function pixelsFrom(image: CanvasImageSource, rotate = 0, scale = 1, dx = 0, dy = 0): Float32Array {
   const canvas = document.createElement("canvas");
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -80,7 +79,7 @@ async function starterSamples(): Promise<Sample[]> {
   });
   images.forEach((image, label) => {
     for (const [rotate, scale, dx, dy] of variants) {
-      samples.push({ label, values: pixelsFrom(image, rotate, scale, dx, dy) });
+      samples.push({ label, values: pixelsFrom(image, rotate, scale, dx, dy), source: "starter" });
     }
   });
   return samples;
@@ -93,7 +92,7 @@ async function userSamplesFrom(
   for (const item of items.slice(0, MAX_USER_SAMPLES)) {
     try {
       const image = await loadImage(item.image);
-      samples.push({ label: item.label, values: pixelsFrom(image) });
+      samples.push({ label: item.label, values: pixelsFrom(image), source: "user" });
     } catch {
       // A missing legacy image should not break the whole dataset.
     }
@@ -279,10 +278,8 @@ function TestPad({
     setBusy(true);
     try {
       const tf = (await import("@tensorflow/tfjs")) as Tf;
-      const tensor = tf.tidy(() => {
-        const pixels = tf.browser.fromPixels(canvas, 1).resizeBilinear([28, 28]).div(255).expandDims(0);
-        return pixels;
-      });
+      const inputValues = pixelsFrom(canvas);
+      const tensor = tf.tensor4d(inputValues, [1, 28, 28, 1]);
       const output = model.predict(tensor) as import("@tensorflow/tfjs").Tensor;
       const values = Array.from(await output.data());
       tensor.dispose();
@@ -292,6 +289,11 @@ function TestPad({
         .sort((a, b) => b.confidence - a.confidence)
         .slice(0, 3);
       setPrediction(top);
+      void fetch("/api/quests", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "test" }),
+      }).catch(() => null);
     } finally {
       setBusy(false);
     }
@@ -342,7 +344,7 @@ export default function TrainerClient() {
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<"basic" | "advanced">("basic");
   const [preset, setPreset] = useState<Preset>("seedling");
-  const [epochs, setEpochs] = useState(12);
+  const [epochs, setEpochs] = useState(20);
   const [warm, setWarm] = useState(true);
   const [useStarter, setUseStarter] = useState(true);
   const [userItems, setUserItems] = useState<{ label: number; image: string }[]>([]);
@@ -472,10 +474,41 @@ export default function TrainerClient() {
       modelRef.current = model;
       setParams(model.countParams());
 
-      const shuffledSamples = shuffled(collected);
-      const splitAt = Math.max(1, Math.floor(shuffledSamples.length * 0.8));
-      const trainSamples = shuffledSamples.slice(0, splitAt);
-      const valSamples = shuffledSamples.slice(splitAt);
+      // Keep validation independent from the augmented starter variants.
+      // Prefer a stratified hold-out of the player's own drawings; only fall
+      // back to one held-out starter variant per class when there are too few.
+      const userPool = shuffled(collected.filter((sample) => sample.source === "user"));
+      const starterPool = collected.filter((sample) => sample.source === "starter");
+      let valSamples: Sample[] = [];
+      let trainSamples: Sample[] = [];
+
+      if (userPool.length >= 10) {
+        const byLabel = new Map<number, Sample[]>();
+        for (const sample of userPool) {
+          const group = byLabel.get(sample.label) ?? [];
+          group.push(sample);
+          byLabel.set(sample.label, group);
+        }
+        const heldOut: Sample[] = [];
+        for (const group of byLabel.values()) {
+          if (group.length >= 2) heldOut.push(group[group.length - 1]);
+        }
+        const heldIds = new Set(heldOut);
+        valSamples = heldOut.length >= 5 ? heldOut : userPool.slice(-Math.max(1, Math.floor(userPool.length * 0.2)));
+        const valSet = new Set(valSamples);
+        trainSamples = [...starterPool, ...userPool.filter((sample) => !valSet.has(sample) && !heldIds.has(sample))];
+        // If the fallback was used, remove those from train too.
+        trainSamples = [...starterPool, ...userPool.filter((sample) => !valSet.has(sample))];
+      } else {
+        valSamples = starterPool.filter((_, index) => index % 20 === 19);
+        const valSet = new Set(valSamples);
+        trainSamples = [...starterPool.filter((sample) => !valSet.has(sample)), ...userPool];
+      }
+
+      if (trainSamples.length === 0 || valSamples.length === 0) {
+        trainSamples = collected;
+        valSamples = collected.slice(-Math.max(1, Math.floor(collected.length * 0.2)));
+      }
 
       const xs = tf.tensor4d(
         new Float32Array(trainSamples.flatMap((sample) => Array.from(sample.values))),
@@ -549,6 +582,11 @@ export default function TrainerClient() {
       evaluation.forEach((tensor) => tensor.dispose());
       const valAccuracy = values[1] ?? 0;
       setAccuracy(valAccuracy);
+      void fetch("/api/quests", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "train" }),
+      }).catch(() => null);
 
       const predicted = model.predict(vxs) as import("@tensorflow/tfjs").Tensor;
       const predictedLabels = Array.from(predicted.argMax(1).dataSync());
@@ -629,14 +667,6 @@ export default function TrainerClient() {
 
   return (
     <main className="field field--mint trainer-page">
-      <div className="trainer-top">
-        <Link href="/app" className="link"><span className="back-arrow" aria-hidden="true">←</span> {t("common.back")}</Link>
-        <div className="row" style={{ gap: 10 }}>
-          <LanguageSwitcher compact />
-          <span className="label">ORACLE LAB</span>
-        </div>
-      </div>
-
       <div className="trainer-wrap">
         <ConsentBanner />
         <header className="trainer-head">

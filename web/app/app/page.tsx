@@ -2,9 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import AppHeader from "@/components/AppHeader";
-import BottomNav from "@/components/BottomNav";
 import ConsentBanner from "@/components/ConsentBanner";
+import ConnectAccount from "@/components/ConnectAccount";
 import KioskReset from "@/components/KioskReset";
 import { avatarUrl, avatarUrlFromConfig } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
@@ -18,6 +17,7 @@ import {
   getUserDigits,
   getUserDigitsToday,
   getUserRank,
+  getQuestStatus,
 } from "@/lib/users";
 
 export const instant = false;
@@ -33,7 +33,7 @@ export default async function HomePage() {
   const store = await cookies();
   const isKiosk = store.get("glyph_session_type")?.value === "kiosk";
 
-  const [digits, digitsToday, rank, countRows, bestModel, board, models] = await Promise.all([
+  const [digits, digitsToday, rank, countRows, bestModel, board, models, quests] = await Promise.all([
     getUserDigits(user.id),
     getUserDigitsToday(user.id),
     getUserRank(user.xp),
@@ -41,6 +41,7 @@ export default async function HomePage() {
     getUserBestModel(user.id),
     getLeaderboard(3),
     getModelLeaderboard(3),
+    getQuestStatus(user.id),
   ]);
 
   const counts = new Map(countRows.map((row) => [row.label, row.n]));
@@ -51,7 +52,6 @@ export default async function HomePage() {
 
   return (
     <main className="field">
-      <AppHeader name={user.name} streak={user.streak} avatar={avatar} />
 
       <div className="app-content">
         <div className="app-greeting">
@@ -59,6 +59,8 @@ export default async function HomePage() {
           <p>{isGuest ? t("home.guestSub") : t("home.playerSub", { streak: user.streak })}</p>
         </div>
         <ConsentBanner />
+
+        <ConnectAccount isGuest={isGuest} name={user.name} email={user.email} />
 
         <div className="stat-grid">
           <div className="stat-card">
@@ -160,14 +162,14 @@ export default async function HomePage() {
                 <span className="quest-count">{Math.min(digitsToday, 10)}/10</span>
               </div>
               <div className="quest-row">
-                <span className={`quest-check ${bestModel ? "quest-check--done" : ""}`}>{bestModel ? "✓" : ""}</span>
+                <span className={`quest-check ${quests.train ? "quest-check--done" : ""}`}>{quests.train ? "✓" : ""}</span>
                 {t("home.questTrain")}
-                <span className="quest-count">{bestModel ? "1/1" : "0/1"}</span>
+                <span className="quest-count">{quests.train ? "1/1" : "0/1"}</span>
               </div>
               <div className="quest-row">
-                <span className={`quest-check ${bestModel ? "quest-check--done" : ""}`}>{bestModel ? "✓" : ""}</span>
+                <span className={`quest-check ${quests.test ? "quest-check--done" : ""}`}>{quests.test ? "✓" : ""}</span>
                 {t("home.questTest")}
-                <span className="quest-count">{bestModel ? "1/1" : "0/1"}</span>
+                <span className="quest-count">{quests.test ? "1/1" : "0/1"}</span>
               </div>
             </section>
           </div>
@@ -218,7 +220,6 @@ export default async function HomePage() {
       </div>
 
       {isKiosk ? <KioskReset /> : null}
-      <BottomNav />
     </main>
   );
 }

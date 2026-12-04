@@ -13,21 +13,28 @@ const items = [
   { href: "/app/ranks", key: "nav.ranks", icon: "/icons/ranks.svg" },
 ];
 
-export default function BottomNav() {
+export default function BottomNav({ isGuest = false }: { isGuest?: boolean }) {
   const pathname = usePathname();
   const t = useT();
-
   return (
     <nav className="bottomnav" aria-label="Main">
       {items.map((item) => {
-        const active = item.href === "/app" ? pathname === "/app" : pathname.startsWith(item.href);
+        const active =
+          item.href === "/app"
+            ? pathname === "/app"
+            : item.href === "/app/play"
+              ? pathname.startsWith("/app/play") || pathname.startsWith("/app/result")
+              : pathname.startsWith(item.href);
         return (
           <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className="bottomnav__item">
-            <Image src={item.icon} alt="" width={24} height={24} unoptimized />
+            <span className="bottomnav__icon">
+              <Image src={item.icon} alt="" width={24} height={24} unoptimized />
+            </span>
             <span>{t(item.key)}</span>
           </Link>
         );
       })}
+      {isGuest ? <span className="sr-only">{t("common.guest")}</span> : null}
     </nav>
   );
 }

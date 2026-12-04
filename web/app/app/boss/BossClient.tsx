@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useT } from "@/components/I18nProvider";
 import { useEffect, useRef, useState } from "react";
 import type { LayersModel } from "@tensorflow/tfjs";
@@ -159,7 +158,18 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
     setError("");
     try {
       const tf = (await import("@tensorflow/tfjs")) as typeof import("@tensorflow/tfjs");
-      const input = tf.browser.fromPixels(canvas, 1).resizeBilinear([28, 28]).toFloat().div(255).expandDims(0);
+      const small = document.createElement("canvas");
+      small.width = 28;
+      small.height = 28;
+      const smallContext = small.getContext("2d");
+      if (!smallContext) throw new Error("canvas");
+      smallContext.fillStyle = "#000";
+      smallContext.fillRect(0, 0, 28, 28);
+      smallContext.drawImage(canvas, 3, 3, 22, 22);
+      const pixels = smallContext.getImageData(0, 0, 28, 28).data;
+      const inputValues = new Float32Array(28 * 28);
+      for (let i = 0; i < inputValues.length; i += 1) inputValues[i] = pixels[i * 4] / 255;
+      const input = tf.tensor4d(inputValues, [1, 28, 28, 1]);
       const output = model.predict(input) as import("@tensorflow/tfjs").Tensor;
       const values = Array.from(await output.data());
       input.dispose();
@@ -170,6 +180,11 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
         .slice(0, 3);
       setPrediction(top);
       setVerdict(top[0]?.label === target ? "lose" : "win");
+      void fetch("/api/quests", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "test" }),
+      }).catch(() => null);
 
       const roundResponse = await fetch("/api/rounds", { method: "POST" });
       const round = await roundResponse.json();
@@ -209,10 +224,6 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
     return (
       <main className="field field--lavender boss-page">
         <div className="boss-wrap">
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <Link href="/app" className="link"><span className="back-arrow" aria-hidden="true">←</span> {t("boss.back")}</Link>
-            <LanguageSwitcher compact />
-          </div>
           <div className="card boss-empty">
             <h1 className="display">{t("boss.title")}</h1>
             <p className="auth-sub">{t("boss.noModel")}</p>
@@ -225,11 +236,6 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
 
   return (
     <main className="field field--lavender boss-page">
-      <div className="boss-top">
-        <Link href="/app" className="link"><span className="back-arrow" aria-hidden="true">←</span> {t("boss.back")}</Link>
-        <LanguageSwitcher compact />
-        <span className="label">ORACLE LAB</span>
-      </div>
       <div className="boss-wrap">
         <header>
           <p className="label">{t("brand.tagline")}</p>

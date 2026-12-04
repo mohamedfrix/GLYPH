@@ -89,7 +89,7 @@ function renderPng(strokes: Stroke[], size: number): string {
   return canvas.toDataURL("image/png");
 }
 
-export default function PlayClient({ name }: { name: string }) {
+export default function PlayClient({ name, fresh = false }: { name: string; fresh?: boolean }) {
   const router = useRouter();
   const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -103,6 +103,7 @@ export default function PlayClient({ name }: { name: string }) {
   const savingRef = useRef(false);
   const timeRef = useRef(8);
   const skipRef = useRef<() => void>(() => {});
+  const saveCurrentRef = useRef<() => void>(() => {});
 
   const [round, setRound] = useState<{ id: string; digits: number[] } | null>(null);
   const [index, setIndex] = useState(0);
@@ -114,6 +115,11 @@ export default function PlayClient({ name }: { name: string }) {
   const [grid, setGrid] = useState(true);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
+  const [booting, setBooting] = useState(false);
+  const [bootCount, setBootCount] = useState(3);
+  const [finishing, setFinishing] = useState(false);
+  const [receipt, setReceipt] = useState<{ kind: "checking" | "ok" | "bad"; digit: number } | null>(null);
+  const [resumed, setResumed] = useState(false);
 
   const cancelAuto = useCallback(() => {
     if (autoRef.current !== null) {
@@ -137,12 +143,54 @@ export default function PlayClient({ name }: { name: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    if (fresh) {
+      window.sessionStorage.removeItem("glyph_play_round");
+      queueMicrotask(() => {
+        setFinishing(false);
+        setDone(false);
+        setBooting(false);
+        setReceipt(null);
+        setResumed(false);
+        setIndex(0);
+        setAccepted(0);
+        setTimeLeft(8);
+        timeRef.current = 8;
+        resetCanvas();
+      });
+    }
+
+    if (!fresh) {
+      try {
+        const saved = JSON.parse(window.sessionStorage.getItem("glyph_play_round") ?? "null") as
+          | { id: string; digits: number[]; index: number; accepted: number }
+          | null;
+        if (saved?.id && Array.isArray(saved.digits) && saved.digits.length > 0) {
+          queueMicrotask(() => {
+            setRound({ id: saved.id, digits: saved.digits });
+            setIndex(Math.min(saved.index, saved.digits.length - 1));
+            setAccepted(saved.accepted ?? 0);
+            setTimeLeft(8);
+            timeRef.current = 8;
+            setResumed(true);
+          });
+          return () => {
+            cancelled = true;
+            cancelAuto();
+          };
+        }
+      } catch {
+        // fall through to a new round
+      }
+    }
+
     fetch("/api/rounds", { method: "POST" })
       .then((response) => response.json())
       .then((data) => {
         if (cancelled) return;
         if (!data?.round || !Array.isArray(data.digits)) throw new Error("round");
         setRound({ id: data.round, digits: data.digits });
+        setBootCount(3);
+        setBooting(true);
       })
       .catch(() => {
         if (!cancelled) setError(t("play.startError"));
@@ -151,18 +199,53 @@ export default function PlayClient({ name }: { name: string }) {
       cancelled = true;
       cancelAuto();
     };
-  }, [cancelAuto]);
+  }, [cancelAuto, fresh, resetCanvas]);
+
+  useEffect(() => {
+    if (!booting) return;
+    let count = 3;
+    const id = window.setInterval(() => {
+      count -= 1;
+      if (count <= 0) {
+        window.clearInterval(id);
+        setBootCount(0);
+        setBooting(false);
+        return;
+      }
+      setBootCount(count);
+    }, 350);
+    return () => window.clearInterval(id);
+  }, [booting]);
+
+  useEffect(() => {
+    if (!round || done) return;
+    window.sessionStorage.setItem(
+      "glyph_play_round",
+      JSON.stringify({ id: round.id, digits: round.digits, index, accepted }),
+    );
+  }, [round, index, accepted, done]);
+
+  const finishRound = useCallback(() => {
+    if (!round || finishing) return;
+    setDone(true);
+    setFinishing(true);
+    window.sessionStorage.removeItem("glyph_play_round");
+    const started = Date.now();
+    fetch(`/api/rounds/${round.id}/finish`, { method: "POST" })
+      .catch(() => null)
+      .finally(() => {
+        const wait = Math.max(0, 1100 - (Date.now() - started));
+        window.setTimeout(() => {
+          router.push(`/app/result/${round.id}`);
+          router.refresh();
+        }, wait);
+      });
+  }, [finishing, round, router]);
 
   const advance = useCallback(() => {
     if (!round) return;
     if (index >= round.digits.length - 1) {
-      setDone(true);
-      fetch(`/api/rounds/${round.id}/finish`, { method: "POST" })
-        .catch(() => null)
-        .finally(() => {
-          router.push(`/app/result/${round.id}`);
-          router.refresh();
-        });
+      finishRound();
       return;
     }
 
@@ -171,7 +254,9 @@ export default function PlayClient({ name }: { name: string }) {
     timeRef.current = 8;
     resetCanvas();
     setError("");
-  }, [index, resetCanvas, round, router]);
+    setResumed(false);
+    setReceipt(null);
+  }, [finishRound, index, resetCanvas, round]);
 
   const skip = useCallback(() => {
     cancelAuto();
@@ -183,7 +268,7 @@ export default function PlayClient({ name }: { name: string }) {
   }, [skip]);
 
   useEffect(() => {
-    if (!round || done) return;
+    if (!round || done || booting || finishing || receipt || saving) return;
     timeRef.current = 8;
 
     const interval = window.setInterval(() => {
@@ -193,20 +278,22 @@ export default function PlayClient({ name }: { name: string }) {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [round, index, done]);
+  }, [round, index, done, booting, finishing, receipt, saving]);
 
   useEffect(() => {
-    if (!round || done || timeLeft > 0) return;
+    if (!round || done || booting || finishing || receipt || timeLeft > 0) return;
     if (savingRef.current) return;
-    skipRef.current();
-  }, [timeLeft, round, done]);
+    if (qualityRef.current?.ok) saveCurrentRef.current();
+    else skipRef.current();
+  }, [timeLeft, round, done, booting, finishing, receipt]);
 
   const saveCurrent = useCallback(async () => {
     const currentQuality = qualityRef.current;
-    if (!round || !currentQuality?.ok || savingRef.current) return;
+    if (!round || !currentQuality?.ok || savingRef.current || receipt) return;
     cancelAuto();
     savingRef.current = true;
     setSaving(true);
+    setReceipt({ kind: "checking", digit: round.digits[index] });
     setError("");
 
     const strokes = strokesRef.current;
@@ -239,14 +326,25 @@ export default function PlayClient({ name }: { name: string }) {
       }
 
       setAccepted((value) => value + 1);
-      advance();
+      setReceipt({ kind: "ok", digit });
+      window.setTimeout(() => {
+        setReceipt(null);
+        advance();
+      }, 700);
     } catch {
+      setReceipt({ kind: "bad", digit });
       setError(t("play.notSaved"));
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [advance, cancelAuto, index, round]);
+  }, [advance, cancelAuto, index, receipt, round]);
+
+  useEffect(() => {
+    saveCurrentRef.current = () => {
+      void saveCurrent();
+    };
+  }, [saveCurrent]);
 
   function pointFromEvent(event: React.PointerEvent<HTMLCanvasElement>): Point {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -257,7 +355,7 @@ export default function PlayClient({ name }: { name: string }) {
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (!round || done || saving) return;
+    if (!round || done || saving || booting || finishing || receipt) return;
     cancelAuto();
     event.currentTarget.setPointerCapture(event.pointerId);
     drawingRef.current = true;
@@ -312,12 +410,9 @@ export default function PlayClient({ name }: { name: string }) {
     qualityRef.current = result;
     setQuality(result);
 
-    if (result?.ok) {
-      cancelAuto();
-      autoRef.current = window.setTimeout(() => {
-        void saveCurrent();
-      }, 700);
-    }
+    // Submission is explicit: Done, or the timer at zero. This keeps the
+    // receipt legible and prevents a second auto-save racing the next digit.
+
   }
 
   function undo() {
@@ -360,6 +455,35 @@ export default function PlayClient({ name }: { name: string }) {
     setError("");
   }
 
+  if (finishing) {
+    return (
+      <main className="field field--peach play-page">
+        <div className="play-finish">
+          <div className="play-finish__mascot">🤖</div>
+          <p className="label">{t("play.round", { n: DIGITS, total: DIGITS })}</p>
+          <h1 className="display">{t("play.finishing")}</h1>
+          <p className="play-finish__count">{accepted}/{DIGITS}</p>
+          <p className="caption">{t("play.finishingSub")}</p>
+          <div className="play-finish__bar"><span style={{ width: `${(accepted / DIGITS) * 100}%` }} /></div>
+        </div>
+      </main>
+    );
+  }
+
+  if (booting) {
+    return (
+      <main className="field field--peach play-page">
+        <div className="play-boot" role="status" aria-live="polite">
+          <div className="play-boot__mascot">🤖</div>
+          <p className="label">{t("play.waking")}</p>
+          <div className="play-boot__count">{bootCount || t("play.go")}</div>
+          <h1 className="display">{t("play.getReady")}</h1>
+          <p className="caption">{t("play.bootHint")}</p>
+        </div>
+      </main>
+    );
+  }
+
   if (!round) {
     return (
       <main className="field field--peach play-page">
@@ -381,9 +505,6 @@ export default function PlayClient({ name }: { name: string }) {
       <div className="play-content">
         <div className="play-hud">
           <div className="hud">
-            <Link className="icon-btn" href="/app" aria-label={t("play.quit")} title={t("play.quit")}>
-              <Image src="/icons/close.svg" alt="" width={22} height={22} unoptimized />
-            </Link>
             <div style={{ flex: 1 }}>
               <p className="label">
                 {t("play.round", { n: index + 1, total: DIGITS })}
@@ -405,6 +526,22 @@ export default function PlayClient({ name }: { name: string }) {
         </div>
 
         <h1 className="play-prompt">{t("play.draw", { digit })}</h1>
+
+        {resumed ? <p className="play-resume" role="status">{t("play.resumedHint")}</p> : null}
+        {receipt ? (
+          <div className={`play-receipt ${receipt.kind === "ok" ? "is-ok" : receipt.kind === "bad" ? "is-bad" : "is-checking"}`} role={receipt.kind === "bad" ? "alert" : "status"} aria-live="polite">
+            <div>
+              <span className="label">{t("play.digitOf", { n: index + 1, total: DIGITS })}</span>
+              <strong>{receipt.kind === "ok" ? t("play.acceptedNow") : receipt.kind === "bad" ? t("play.notSaved") : t("play.checking")}</strong>
+            </div>
+            <span>{accepted}/{DIGITS}</span>
+            {receipt.kind === "bad" ? (
+              <button type="button" className="btn btn--primary" onClick={() => { setReceipt(null); setError(""); }}>
+                {t("play.drawAgain")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="canvas-frame">
           <div className="canvas-wrap">
@@ -454,10 +591,10 @@ export default function PlayClient({ name }: { name: string }) {
       </div>
 
       <div className="playbar">
-        <button className="icon-btn" type="button" onClick={undo} disabled={saving} aria-label={t("play.undo")}>
+        <button className="icon-btn" type="button" onClick={undo} disabled={saving || Boolean(receipt)} aria-label={t("play.undo")}>
           <Image src="/icons/undo.svg" alt="" width={24} height={24} unoptimized />
         </button>
-        <button className="icon-btn" type="button" onClick={clear} disabled={saving} aria-label={t("play.clear")}>
+        <button className="icon-btn" type="button" onClick={clear} disabled={saving || Boolean(receipt)} aria-label={t("play.clear")}>
           <Image src="/icons/clear.svg" alt="" width={24} height={24} unoptimized />
         </button>
         <button
@@ -469,11 +606,11 @@ export default function PlayClient({ name }: { name: string }) {
         >
           <Image src="/icons/grid.svg" alt="" width={24} height={24} unoptimized />
         </button>
-        <button className="icon-btn" type="button" onClick={skip} disabled={saving} aria-label={t("play.skip")}>
+        <button className="icon-btn" type="button" onClick={skip} disabled={saving || Boolean(receipt)} aria-label={t("play.skip")}>
           <Image src="/icons/skip.svg" alt="" width={24} height={24} unoptimized />
         </button>
-        <button className="btn btn--primary" type="button" onClick={() => void saveCurrent()} disabled={!quality?.ok || saving}>
-          {saving ? t("play.saving") : t("play.next")}
+        <button className="btn btn--primary" type="button" onClick={() => void saveCurrent()} disabled={!quality?.ok || saving || Boolean(receipt) || booting || finishing}>
+          {saving ? t("play.saving") : t("play.done")}
         </button>
       </div>
     </main>

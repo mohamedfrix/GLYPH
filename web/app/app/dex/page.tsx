@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import AppHeader from "@/components/AppHeader";
-import BottomNav from "@/components/BottomNav";
 import { avatarUrl } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
 import { readSession } from "@/lib/session";
@@ -23,7 +21,6 @@ export default async function DexPage() {
 
   return (
     <main className="field" style={{ minHeight: "100vh", paddingBottom: 120 }}>
-      <AppHeader name={user.name} streak={user.streak} avatar={avatarUrl(user)} />
       <div className="placeholder">
         <h1>{t("dex.title")}</h1>
         <p className="auth-sub">{t("dex.sub")} · {t("dex.count", { count: collected })}</p>
@@ -43,7 +40,6 @@ export default async function DexPage() {
           <Link className="btn" href="/app/trainer">{t("nav.train")}</Link>
         </div>
       </div>
-      <BottomNav />
     </main>
   );
 }

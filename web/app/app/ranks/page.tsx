@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import AppHeader from "@/components/AppHeader";
-import BottomNav from "@/components/BottomNav";
 import { avatarUrl, avatarUrlFromConfig } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
 import { readSession } from "@/lib/session";
@@ -22,7 +20,6 @@ export default async function RanksPage() {
 
   return (
     <main className="field field--sky ranks-page">
-      <AppHeader name={user.name} streak={user.streak} avatar={avatarUrl(user)} />
       <div className="ranks-wrap">
         <header>
           <h1 className="display">{t("ranks.title")}</h1>
@@ -66,7 +63,6 @@ export default async function RanksPage() {
           </section>
         </div>
       </div>
-      <BottomNav />
     </main>
   );
 }

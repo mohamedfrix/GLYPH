@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useT } from "@/components/I18nProvider";
 import {
@@ -59,10 +58,6 @@ export default function AvatarBuilder({
   return (
     <main className="field field--pink avatar-builder">
       <div className="avatar-builder__wrap">
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <Link href="/app" className="link"><span className="back-arrow" aria-hidden="true">←</span> {t("avatar.back")}</Link>
-          <span className="label">ORACLE LAB</span>
-        </div>
         <header>
           <h1 className="display">{t("avatar.title")}</h1>
           <p className="auth-sub">{t("avatar.sub")}</p>

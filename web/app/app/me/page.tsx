@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import AppHeader from "@/components/AppHeader";
-import BottomNav from "@/components/BottomNav";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { avatarUrl } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
@@ -28,7 +26,6 @@ export default async function MePage() {
 
   return (
     <main className="field field--pink" style={{ minHeight: "100vh", paddingBottom: 120 }}>
-      <AppHeader name={user.name} streak={user.streak} avatar={avatarUrl(user)} />
       <div className="profile-wrap">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h1 className="display">{t("me.title")}</h1>
@@ -69,7 +66,6 @@ export default async function MePage() {
         </div>
         <p className="caption" style={{ marginTop: 18 }}>{t("me.credits")}</p>
       </div>
-      <BottomNav />
     </main>
   );
 }

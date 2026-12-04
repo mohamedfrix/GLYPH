@@ -45,13 +45,15 @@ export async function getUserBySub(sub: string): Promise<UserRecord | null> {
 export async function upsertGoogleUser(input: GoogleUserInput): Promise<UserRecord> {
   const existing = await getUserBySub(input.sub);
 
+  const avatarField = input.picture ? "avatar_url = $avatar," : "";
+
   if (!existing) {
     await dbOne<UserRecord>(
       `CREATE user SET
         google_sub = $sub,
         email = $email,
         name = $name,
-        avatar_url = $avatar,
+        ${avatarField}
         avatar_seed = <string> $avatarSeed,
         role = "player",
         xp = 0,
@@ -67,7 +69,7 @@ export async function upsertGoogleUser(input: GoogleUserInput): Promise<UserReco
     );
   } else {
     await dbOne<UserRecord>(
-      `UPDATE user SET email = $email, name = $name, avatar_url = $avatar
+      `UPDATE user SET email = $email, name = $name${input.picture ? ", avatar_url = $avatar" : ""}
         WHERE google_sub = $sub;`,
       { sub: input.sub, email: input.email, name: input.name, avatar: input.picture },
     );
@@ -221,4 +223,18 @@ export async function updateAvatar(
     `UPDATE type::record($id) SET avatar_seed = <string> $seed, avatar_config = $config;`,
     { id: userId, seed, config },
   );
+}
+
+export type QuestStatus = { train: boolean; test: boolean };
+
+export async function getQuestStatus(userId: string): Promise<QuestStatus> {
+  const rows = await dbAll<{ reason: string }>(
+    `SELECT reason FROM xp_event
+      WHERE user = type::record($id)
+        AND reason IN ["quest_train", "quest_test"]
+        AND created_at >= time::now() - 1d;`,
+    { id: userId },
+  );
+  const reasons = new Set(rows.map((row) => row.reason));
+  return { train: reasons.has("quest_train"), test: reasons.has("quest_test") };
 }

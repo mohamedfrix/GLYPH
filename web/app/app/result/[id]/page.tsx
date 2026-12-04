@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
@@ -40,13 +39,6 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
   return (
     <main className="field field--yellow result-page">
       <div className="result-wrap">
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <Link href="/app" aria-label="GLYPH home">
-            <Image src="/brand/logo/svg/B2-lockup-horizontal-short-onlight.svg" alt="GLYPH" width={190} height={38} unoptimized />
-          </Link>
-          <span className="label">{t("nav.play")}</span>
-        </div>
-
         <div className="result-stamp stamp">
           <span className="display">{accepted >= 10 ? t("result.complete") : t("result.saved")}</span>
         </div>
@@ -87,7 +79,7 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
         ) : null}
 
         <div className="row" style={{ gap: 10 }}>
-          <Link className="btn btn--primary" href="/app/play">{t("result.playAgain")}</Link>
+          <Link className="btn btn--primary" href="/app/play?new=1">{t("result.playAgain")}</Link>
           <Link className="btn" href="/app">{t("result.home")}</Link>
           <Link className="btn" href="/app/trainer">{t("home.train")}</Link>
         </div>
