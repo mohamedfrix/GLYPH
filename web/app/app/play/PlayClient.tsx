@@ -419,7 +419,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
       cancelAuto();
       autoRef.current = window.setTimeout(() => {
         saveCurrentRef.current();
-      }, 650);
+      }, 1000);
     }
   }
 
