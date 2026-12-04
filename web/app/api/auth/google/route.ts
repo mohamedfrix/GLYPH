@@ -28,7 +28,11 @@ export async function POST(request: Request) {
     await createSession(profile.sub);
 
     return NextResponse.json({ user: merged });
-  } catch {
+  } catch (error) {
+    console.error(
+      "google_signin_failed",
+      error instanceof Error ? error.message : "unknown error",
+    );
     return NextResponse.json({ error: "google_signin_failed" }, { status: 401 });
   }
 }

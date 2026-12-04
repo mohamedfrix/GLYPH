@@ -2,14 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useLocale, useT } from "@/components/I18nProvider";
 
 export default function AuthClient() {
-  const router = useRouter();
   const t = useT();
   const locale = useLocale();
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -26,8 +24,7 @@ export default function AuthClient() {
         body: JSON.stringify({ credential }),
       });
       if (!response.ok) throw new Error("google");
-      router.push("/app");
-      router.refresh();
+      window.location.assign("/app");
     } catch {
       setError(t("auth.error"));
     } finally {
@@ -41,8 +38,7 @@ export default function AuthClient() {
     try {
       const response = await fetch("/api/auth/guest", { method: "POST" });
       if (!response.ok) throw new Error("guest");
-      router.push("/app");
-      router.refresh();
+      window.location.assign("/app");
     } catch {
       setError(t("auth.guestError"));
     } finally {

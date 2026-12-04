@@ -26,10 +26,10 @@ export default async function HomePage() {
   await connection();
   const { t } = await getT();
   const session = await readSession();
-  if (!session) redirect("/start");
+  if (!session) redirect("/auth");
 
   const user = await getUserBySub(session.sub);
-  if (!user) redirect("/start");
+  if (!user) redirect("/auth");
   const store = await cookies();
   const isKiosk = store.get("glyph_session_type")?.value === "kiosk";
 

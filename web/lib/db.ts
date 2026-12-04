@@ -1,3 +1,5 @@
+import { serverEnv } from "./env";
+
 type RpcError = { code: number; message: string };
 type RpcResponse<T> = { id: number; result?: T; error?: RpcError };
 type Statement = { status: string; result: unknown; detail?: string; time?: string };
@@ -6,7 +8,7 @@ let cached: { token: string; expiresAt: number } | null = null;
 let tokenPromise: Promise<string> | null = null;
 
 function env(name: string): string {
-  const value = process.env[name];
+  const value = serverEnv(name);
   if (!value) throw new Error(`Missing environment variable ${name}`);
   return value;
 }

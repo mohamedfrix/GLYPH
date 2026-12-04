@@ -49,6 +49,62 @@ pnpm build
 pnpm start
 ```
 
+## 3. Deploy to Cloudflare
+
+The project deploys as a Cloudflare Worker through `vinext`.
+
+```bash
+npx vinext-cloudflare deploy
+```
+
+`worker/index.ts` is the Worker entry. It copies Cloudflare bindings into
+`globalThis.__GLYPH_ENV` before handing the request to vinext, because the
+Worker runtime does not populate `process.env` from text/secret bindings.
+`lib/env.ts` is the single server-side accessor; it checks that bridge first and
+falls back to `process.env` for local Next.js.
+
+`cloudflare.config.ts` declares the text bindings that are safe to keep in the
+Worker configuration. For the current demo it also carries the DB password and
+`AUTH_SECRET` as text bindings so the deployment works without dashboard steps.
+Before a real launch, move `SURREAL_PASS` and `AUTH_SECRET` to encrypted Worker
+secrets and remove those two text bindings.
+
+After deploying, these endpoints should answer:
+
+- `https://web.frihaouimohamed.workers.dev/api/health` → `{"ok":true,"db":"up"}`
+- `https://web.frihaouimohamed.workers.dev/api/stats` → JSON
+
+### Google origins
+
+In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client IDs
+→ your Web client**, set:
+
+**Authorized JavaScript origins**
+
+```text
+http://localhost:3100
+https://web.frihaouimohamed.workers.dev
+```
+
+**Authorized redirect URIs**
+
+Leave empty. Google Identity Services renders the button and returns an ID
+token to the page; this app does not use an OAuth redirect.
+
+If the OAuth app is in Testing, add the Google account under **Test users**.
+After saving, wait a few minutes and hard-refresh the auth page.
+
+### Worker headers
+
+`next.config.ts` and `worker/index.ts` set:
+
+```text
+Cross-Origin-Opener-Policy: same-origin-allow-popups
+```
+
+This is required for the Google popup/postMessage handshake. A strict
+`same-origin` COOP policy blocks it.
+
 ## 3. Environment
 
 | Variable | Purpose |

@@ -1,8 +1,9 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { serverEnv } from "./env";
 
 const COOKIE = "glyph_session";
-const secret = () => new TextEncoder().encode(process.env.AUTH_SECRET ?? "");
+const secret = () => new TextEncoder().encode(serverEnv("AUTH_SECRET") ?? "");
 
 export type Session = { sub: string };
 

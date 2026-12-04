@@ -1,4 +1,5 @@
 import { OAuth2Client } from "google-auth-library";
+import { serverEnv } from "./env";
 
 export type GoogleProfile = {
   sub: string;
@@ -10,14 +11,14 @@ export type GoogleProfile = {
 let client: OAuth2Client | null = null;
 
 function getClient(): OAuth2Client {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = serverEnv("GOOGLE_CLIENT_ID");
   if (!clientId) throw new Error("Missing GOOGLE_CLIENT_ID");
   client ??= new OAuth2Client(clientId);
   return client;
 }
 
 export async function verifyGoogleCredential(credential: string): Promise<GoogleProfile> {
-  const audience = process.env.GOOGLE_CLIENT_ID;
+  const audience = serverEnv("GOOGLE_CLIENT_ID");
   if (!audience) throw new Error("Missing GOOGLE_CLIENT_ID");
 
   const ticket = await getClient().verifyIdToken({ idToken: credential, audience });
