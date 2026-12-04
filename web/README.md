@@ -1,3 +1,5 @@
+> **Product pivot (2026-12-04):** this README documents the pre-pivot vertical slice. The public AI-lab plan is at `../../plan/00-roadmap.md` and `../../plan/01-ai-trainer.md`. Group features are to be removed; do not extend them.
+
 # GLYPH web
 
 The Next.js application for **GLYPH**, the drawing arcade that collects handwritten digits for ENSIA's Deep Learning Lab 8.

@@ -1,3 +1,5 @@
+> **Product pivot (2026-12-04):** this repository contains the class-first capture slice. The public AI-lab direction — browser training, guest-first play, i18n/RTL, avatars and group removal — is planned in `../plan/00-roadmap.md` and `../plan/01-ai-trainer.md`. Do not extend the group features.
+
 # Implementation workstream
 
 | Field | Detail |
