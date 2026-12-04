@@ -6,8 +6,9 @@ export type UserRecord = {
   email: string;
   name: string;
   avatar_url: string | null;
-  group_id: string | null;
-  group_code: string | null;
+  avatar_seed: string | null;
+  avatar_config: string | null;
+  locale: string | null;
   role: string;
   xp: number;
   streak: number;
@@ -15,11 +16,17 @@ export type UserRecord = {
   created_at: string;
 };
 
-export type GroupRecord = {
+export type ModelRun = {
   id: string;
+  user: string;
   name: string;
-  code: string;
-  color: string;
+  preset: string;
+  params: number;
+  dataset_size: number;
+  accuracy: number;
+  created_at: string;
+  user_name?: string;
+  avatar_seed?: string | null;
 };
 
 export type GoogleUserInput = {
@@ -29,7 +36,7 @@ export type GoogleUserInput = {
   picture: string | null;
 };
 
-const SELECT_USER = `SELECT *, group_id.code AS group_code FROM user WHERE google_sub = $sub LIMIT 1;`;
+const SELECT_USER = `SELECT * FROM user WHERE google_sub = $sub LIMIT 1;`;
 
 export async function getUserBySub(sub: string): Promise<UserRecord | null> {
   return dbOne<UserRecord>(SELECT_USER, { sub });
@@ -45,11 +52,18 @@ export async function upsertGoogleUser(input: GoogleUserInput): Promise<UserReco
         email = $email,
         name = $name,
         avatar_url = $avatar,
+        avatar_seed = <string> $avatarSeed,
         role = "player",
         xp = 0,
         streak = 0,
         created_at = time::now();`,
-      { sub: input.sub, email: input.email, name: input.name, avatar: input.picture },
+      {
+        sub: input.sub,
+        email: input.email,
+        name: input.name,
+        avatar: input.picture,
+        avatarSeed: crypto.randomUUID(),
+      },
     );
   } else {
     await dbOne<UserRecord>(
@@ -64,6 +78,14 @@ export async function upsertGoogleUser(input: GoogleUserInput): Promise<UserReco
   return user;
 }
 
+function guestName(): string {
+  const adjectives = ["Pixel", "Turbo", "Neon", "Cosmic", "Mini", "Clever", "Lucky", "Happy", "Quantum", "Velvet"];
+  const animals = ["Fox", "Cat", "Owl", "Panda", "Robot", "Tiger", "Koala", "Bee", "Wolf", "Moth"];
+  const adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+  const animal = animals[Math.floor(Math.random() * animals.length)];
+  return `${adjective} ${animal} ${Math.floor(100 + Math.random() * 900)}`;
+}
+
 export async function createGuestUser(): Promise<UserRecord> {
   const suffix = crypto.randomUUID();
   const sub = `guest:${suffix}`;
@@ -72,12 +94,18 @@ export async function createGuestUser(): Promise<UserRecord> {
     `CREATE user SET
       google_sub = $sub,
       email = $email,
-      name = "Guest",
+      name = $name,
+      avatar_seed = <string> $avatarSeed,
       role = "guest",
       xp = 0,
       streak = 0,
       created_at = time::now();`,
-    { sub, email: `guest+${suffix.slice(0, 8)}@glyph.local` },
+    {
+      sub,
+      name: guestName(),
+      email: `guest+${suffix.slice(0, 8)}@glyph.local`,
+      avatarSeed: crypto.randomUUID(),
+    },
   );
 
   const user = await getUserBySub(sub);
@@ -93,43 +121,24 @@ export async function mergeGuestIntoUser(guest: UserRecord, user: UserRecord): P
       UPDATE submission SET user = type::record($new) WHERE user = type::record($old);
       UPDATE round SET user = type::record($new) WHERE user = type::record($old);
       UPDATE xp_event SET user = type::record($new) WHERE user = type::record($old);
-      UPDATE user SET xp = xp + $xp WHERE id = type::record($new);
+      UPDATE model_run SET user = type::record($new) WHERE user = type::record($old);
+      UPDATE user SET xp = xp + $xp, avatar_seed = IF avatar_seed = NONE THEN <string> $seed ELSE avatar_seed END WHERE id = type::record($new);
       DELETE type::record($old);
     COMMIT;`,
-    { old: guest.id, new: user.id, xp: guest.xp },
+    { old: guest.id, new: user.id, xp: guest.xp, seed: guest.avatar_seed ?? crypto.randomUUID() },
   );
-}
-
-export async function setGroup(sub: string, code: string): Promise<UserRecord | null> {
-  const group = await dbOne<GroupRecord>(`SELECT * FROM type::record("group", $code) LIMIT 1;`, { code });
-  if (!group) return null;
-
-  await dbOne<UserRecord>(
-    `UPDATE user SET group_id = type::record("group", $code), group_code = $code
-      WHERE google_sub = $sub AND group_id = NONE;`,
-    { sub, code },
-  );
-
-  return getUserBySub(sub);
-}
-
-export async function listGroups(): Promise<GroupRecord[]> {
-  const groups = await dbAll<GroupRecord>(`SELECT * FROM group;`);
-  return groups.sort((a, b) => {
-    const aNum = Number(a.code.replace(/[^0-9]/g, ""));
-    const bNum = Number(b.code.replace(/[^0-9]/g, ""));
-    return aNum - bNum;
-  });
 }
 
 export async function getPlatformStats(): Promise<{
   accepted: number;
   players: number;
+  models: number;
   perLabel: { label: number; n: number }[];
 }> {
-  const [accepted, players, perLabel] = await Promise.all([
+  const [accepted, players, models, perLabel] = await Promise.all([
     dbOne<{ n: number }>(`SELECT count() AS n FROM submission WHERE status = "accepted" GROUP ALL;`),
-    dbOne<{ n: number }>(`SELECT count() AS n FROM user WHERE role = "player" GROUP ALL;`),
+    dbOne<{ n: number }>(`SELECT count() AS n FROM user GROUP ALL;`),
+    dbOne<{ n: number }>(`SELECT count() AS n FROM model_run GROUP ALL;`),
     dbAll<{ label: number; n: number }>(
       `SELECT label, count() AS n FROM submission WHERE status = "accepted" GROUP BY label;`,
     ),
@@ -138,6 +147,7 @@ export async function getPlatformStats(): Promise<{
   return {
     accepted: accepted?.n ?? 0,
     players: players?.n ?? 0,
+    models: models?.n ?? 0,
     perLabel: perLabel ?? [],
   };
 }
@@ -160,17 +170,55 @@ export async function getUserDigitsToday(userId: string): Promise<number> {
   return result?.n ?? 0;
 }
 
+export async function getUserDatasetCounts(userId: string): Promise<{ label: number; n: number }[]> {
+  return dbAll<{ label: number; n: number }>(
+    `SELECT label, count() AS n FROM submission
+      WHERE user = type::record($id) AND status = "accepted"
+      GROUP BY label ORDER BY label ASC;`,
+    { id: userId },
+  );
+}
+
 export async function getUserRank(xp: number): Promise<number> {
+  if (xp <= 0) return 0;
   const ahead = await dbOne<{ n: number }>(
-    `SELECT count() AS n FROM user WHERE role = "player" AND xp > $xp GROUP ALL;`,
+    `SELECT count() AS n FROM user WHERE xp > $xp GROUP ALL;`,
     { xp },
   );
   return (ahead?.n ?? 0) + 1;
 }
 
-export async function getLeaderboard(limit = 3): Promise<Pick<UserRecord, "name" | "xp">[]> {
-  return dbAll<Pick<UserRecord, "name" | "xp">>(
-    `SELECT name, xp FROM user WHERE role = "player" ORDER BY xp DESC LIMIT $limit;`,
+export async function getLeaderboard(
+  limit = 3,
+): Promise<Pick<UserRecord, "id" | "name" | "xp" | "avatar_seed">[]> {
+  return dbAll<Pick<UserRecord, "id" | "name" | "xp" | "avatar_seed">>(
+    `SELECT id, name, xp, avatar_seed FROM user WHERE xp > 0 ORDER BY xp DESC LIMIT $limit;`,
     { limit },
+  );
+}
+
+export async function getUserBestModel(userId: string): Promise<ModelRun | null> {
+  return dbOne<ModelRun>(
+    `SELECT * FROM model_run WHERE user = type::record($id) ORDER BY accuracy DESC LIMIT 1;`,
+    { id: userId },
+  );
+}
+
+export async function getModelLeaderboard(limit = 10): Promise<ModelRun[]> {
+  return dbAll<ModelRun>(
+    `SELECT *, user.name AS user_name, user.avatar_seed AS avatar_seed
+      FROM model_run ORDER BY accuracy DESC, created_at ASC LIMIT $limit;`,
+    { limit },
+  );
+}
+
+export async function updateAvatar(
+  userId: string,
+  seed: string,
+  config: string,
+): Promise<void> {
+  await dbOne(
+    `UPDATE type::record($id) SET avatar_seed = <string> $seed, avatar_config = $config;`,
+    { id: userId, seed, config },
   );
 }

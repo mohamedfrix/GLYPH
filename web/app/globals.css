@@ -29,3 +29,54 @@ body {
   background: var(--magenta);
   color: var(--ink);
 }
+
+html[lang="ar"] {
+  --font-display: var(--font-cairo), "Noto Kufi Arabic", "Arial", sans-serif;
+  --font-body: var(--font-plex-arabic), "Noto Sans Arabic", "Arial", sans-serif;
+  --ls-display-xl: 0;
+  --ls-display-l: 0;
+  --ls-display-m: 0;
+  --ls-h1: 0;
+  --ls-h2: 0;
+  --ls-h3: 0;
+  --ls-label: 0;
+}
+
+html[lang="ar"] .display,
+html[lang="ar"] .t-display-xl,
+html[lang="ar"] .t-display-l,
+html[lang="ar"] .t-display-m,
+html[lang="ar"] .t-h1,
+html[lang="ar"] .t-h2,
+html[lang="ar"] .t-h3,
+html[lang="ar"] .label,
+html[lang="ar"] .btn,
+html[lang="ar"] .chip,
+html[lang="ar"] .hero-title,
+html[lang="ar"] .step-card h2,
+html[lang="ar"] .section-title,
+html[lang="ar"] .mode-card__title,
+html[lang="ar"] .site-nav .link {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+html[lang="ar"] body {
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+html[lang="ar"] .hero-title {
+  font-size: clamp(42px, 7vw, 64px);
+  line-height: 1.12;
+}
+
+html[lang="ar"] .display {
+  line-height: 1.1;
+}
+
+html[lang="ar"] .sticker,
+html[lang="ar"] .auth-note,
+html[lang="ar"] .caption {
+  letter-spacing: 0;
+}

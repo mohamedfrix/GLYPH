@@ -1,24 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { getT } from "@/lib/i18n-server";
 
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("") || "G"
-  );
-}
-
-export default function AppHeader({
+export default async function AppHeader({
   name,
   streak,
+  avatar,
 }: {
   name: string;
   streak: number;
+  avatar: string;
 }) {
+  const { t } = await getT();
   return (
     <header className="app-topbar">
       <Link href="/app" className="app-topbar__logo" aria-label="GLYPH home">
@@ -31,13 +25,14 @@ export default function AppHeader({
         />
       </Link>
       <span className="app-topbar__spacer" />
-      <span className="app-topbar__streak" title="Day streak">
+      <LanguageSwitcher compact />
+      <span className="app-topbar__streak" title={t("common.streak")}>
         <Image src="/icons/flame.svg" alt="" width={18} height={18} unoptimized />
         {streak}
       </span>
-      <span className="app-topbar__avatar" aria-label={name}>
-        {initials(name)}
-      </span>
+      <Link href="/app/avatar" className="app-topbar__avatar" aria-label={name} title={name}>
+        <img src={avatar} alt="" width={44} height={44} />
+      </Link>
     </header>
   );
 }

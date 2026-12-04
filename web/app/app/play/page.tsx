@@ -10,10 +10,10 @@ export default async function PlayPage() {
   await connection();
 
   const session = await readSession();
-  if (!session) redirect("/auth");
+  if (!session) redirect("/start");
 
   const user = await getUserBySub(session.sub);
-  if (!user) redirect("/auth");
+  if (!user) redirect("/start");
 
   return <PlayClient name={user.name} />;
 }

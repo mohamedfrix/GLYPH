@@ -4,7 +4,6 @@ import { verifyGoogleCredential } from "@/lib/google";
 import { getUserBySub, mergeGuestIntoUser, upsertGoogleUser } from "@/lib/users";
 import { createSession, readSession } from "@/lib/session";
 
-
 const bodySchema = z.object({
   credential: z.string().min(40),
 });
@@ -28,11 +27,7 @@ export async function POST(request: Request) {
     const merged = (await getUserBySub(profile.sub)) ?? user;
     await createSession(profile.sub);
 
-    return NextResponse.json({
-      user: merged,
-      needsGroup: !merged.group_code,
-      mergedGuest: previousUser?.role === "guest",
-    });
+    return NextResponse.json({ user: merged });
   } catch {
     return NextResponse.json({ error: "google_signin_failed" }, { status: 401 });
   }

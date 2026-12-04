@@ -9,7 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@dicebear/core": "^11.2.0",
+    "@dicebear/styles": "^11.2.0",
     "@react-oauth/google": "^0.13.5",
+    "@tensorflow/tfjs": "^4.22.0",
     "google-auth-library": "^11.3.4",
     "jose": "^6.2.19",
     "next": "16.5.0",

@@ -1,38 +1,29 @@
-> **Product pivot (2026-12-04):** this README documents the pre-pivot vertical slice. The public AI-lab plan is at `../../plan/00-roadmap.md` and `../../plan/01-ai-trainer.md`. Group features are to be removed; do not extend them.
-
 # GLYPH web
 
-The Next.js application for **GLYPH**, the drawing arcade that collects handwritten digits for ENSIA's Deep Learning Lab 8.
+The public AI-lab version of GLYPH: an arcade where visitors draw digits, train a small CNN in the browser, and then try to fool it.
 
-## 1. What is implemented
-
-This is the first vertical slice, not the full product.
+## 1. What works
 
 | Area | State |
 |---|---|
-| Design tokens, fonts, neobrutalist components | Done; reuses `design/start/handoff`. |
-| S1 landing | Done, with live counts from SurrealDB. |
-| S2 sign-in | Google Identity Services button wired; guest round; group step. |
-| S3 home | Done; stats, modes, hunger, quests, weekly board. |
-| S4 Classic | Done; 560 × 560 canvas, 8 s timer, quality gate, undo/clear/grid/skip, auto-save. |
-| Result | Done; XP, accepted count, stored thumbnails, guest sign-in prompt. |
-| SurrealDB | Schema + seed groups/campaigns; scoped DB user; server-side queries. |
-| Guest → Google | Guest round is merged into the Google account on sign-in (server-side). |
-| Model / ORACLE | Not connected. The result screen says so. |
-| Dex / Ranks | Placeholder screens; the navigation works. |
-| Export / buckets | Not started. Images are temporarily stored as data URLs in `key_28` / `key_112`. |
+| First-visit language gate | English, French, Arabic; cookie-backed; RTL |
+| Guest-first play | Full loop without an account; optional Google save |
+| Groups | Removed completely; no group UI, group IDs or class codes |
+| Home | Personal dataset, best model, avatar, weekly XP and model boards |
+| Classic | Adaptive 10-digit round; timer, quality meter, auto-save |
+| **AI Trainer** | TensorFlow.js in the browser; 3 presets + advanced block controls |
+| Training loop | Batched training, live loss/accuracy charts, cancel, confusion matrix, sample predictions |
+| Model card | Validation accuracy, parameters, dataset size; saved to IndexedDB |
+| **Fool ORACLE** | Loads the saved browser model, predicts the drawing, wins if ORACLE is wrong |
+| Avatars | 2.5D DiceBear Voxel Art; colours, hair, outfit, glasses; saved to the profile |
+| Public data | Accepted drawings tagged `source`, `session_type`, `consent_version`; player dataset + Lab dataset |
+| Privacy | Consent banner, privacy page, no raw public wall without separate opt-in |
+| Kiosk | Attract screen, guest start, idle reset, language switch |
+| i18n | EN/FR/AR message dictionaries; Arabic fonts and logical CSS |
 
-The app collects real submissions into `submission` (`split = "enrich"`, `status = "accepted"`) and awards 10 XP per accepted digit, plus 20 XP for a complete 10-digit round.
+The official Lab 8 model is still a separate Python/Keras run on exported data. The browser model is the game model, not the graded model.
 
-## 2. Stack
-
-- Next.js **16.5** (App Router, Turbopack, Cache Components), React 19, TypeScript strict.
-- Tailwind CSS 4 plus the handoff CSS tokens/components.
-- SurrealDB **4.x** (`glyph` / `prod` on SurrealDB Earth).
-- Google Identity Services + `google-auth-library` for ID-token verification.
-- `jose` for the signed session cookie; `zod` for request validation.
-
-## 3. Run it
+## 2. Run
 
 Requirements: Node 24+, pnpm 11+.
 
@@ -41,15 +32,14 @@ pnpm install
 pnpm dev --port 3100
 ```
 
-Open <http://localhost:3100>.
+Open <http://localhost:3100>. The app is currently served on 3100; add that origin to the Google OAuth client if you want to test Google sign-in.
 
-Port 3000 may already be used by another local app. If you use 3000 instead, add that origin to the Google OAuth client (see §5).
-
-The existing local `.env.local` is already set up. For a fresh checkout:
+For a fresh checkout:
 
 ```bash
 cp .env.example .env.local
-# fill in the values, then run pnpm dev
+# fill in the values
+pnpm dev
 ```
 
 Production build:
@@ -59,75 +49,87 @@ pnpm build
 pnpm start
 ```
 
+## 3. Environment
+
+| Variable | Purpose |
+|---|---|
+| `SURREAL_URL` | SurrealDB HTTP SQL endpoint |
+| `SURREAL_RPC` | SurrealDB HTTP RPC endpoint |
+| `SURREAL_NS` / `SURREAL_DB` | Namespace and database |
+| `SURREAL_USER` / `SURREAL_PASS` | Scoped database user; not root |
+| `GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Same OAuth Web client ID |
+| `GOOGLE_CLIENT_SECRET` | Reserved; the GIS ID-token flow does not use it |
+| `AUTH_SECRET` | 32+ random bytes for the session JWT |
+| `APP_URL` | Local or deployed origin |
+
+The local `.env.local` is git-ignored. Never commit it.
+
 ## 4. Database
 
-Apply the schema in order from `../db/`:
+Apply in order from `../db/`:
 
-1. `001_init.surql` — schemafull tables and indexes.
-2. `002_seed.surql` — groups G1–G10, campaigns, model version placeholder.
+1. `001_init.surql` — schema (no group table).
+2. `002_seed.surql` — campaigns and model placeholder.
+3. `003_public_pivot.surql` — adds provenance/avatar/model_run fields and removes any legacy group fields/table.
 
-The app connects through `SURREAL_RPC` (the HTTP `/rpc` endpoint) and signs in as a **database-scoped user**, never as root. It caches the token in the server process and refreshes it after 55 minutes or on a 401.
-
-The current database is clean of test data (0 users, 0 submissions) with the 10 groups seeded.
+The running app uses the HTTP RPC endpoint and a scoped database user. It never uses the root account.
 
 ## 5. Google sign-in
 
-Create a **Web application** OAuth client in Google Cloud Console. Add these **Authorized JavaScript origins**:
+Create a Web OAuth client and add the **Authorized JavaScript origins**:
 
-- `http://localhost:3100` for this dev server;
-- `http://localhost:3000` if you use the default port;
-- the production origin when deployed.
+- `http://localhost:3100`
+- `http://localhost:3000` if used
+- the production origin
 
-No redirect URI is needed for the Google Identity Services ID-token flow. Put the client ID in both `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID`. `GOOGLE_CLIENT_SECRET` is reserved for a future server-side code exchange; this flow does not use it.
+No redirect URI is needed for the Google Identity Services ID-token flow. Put the client ID in both Google variables. `GOOGLE_CLIENT_SECRET` is reserved for a future code exchange and is not needed by this flow.
 
-If the button shows `origin_mismatch`, the origin is missing from the OAuth client. If the server rejects the credential, check that the client ID in `.env.local` is the same client that issued it.
+## 6. Browser training
 
-## 6. Routes
+- The trainer dynamically imports `@tensorflow/tfjs`; it is not in the landing bundle.
+- Datasets are the visitor's accepted 28 × 28 PNGs, plus 200 augmented starter examples.
+- The model zoo is Seedling, Lab LeNet and Wide; advanced mode exposes conv/dense blocks, learning rate, batch size, optimiser and dropout.
+- Training currently uses the CPU backend with a batched loop for reliability and live charts. The backend is shown in the UI; a WebGL/WASM spike is the next performance step.
+- Models are saved to IndexedDB. The latest model metadata is stored in `localStorage` under `glyph_latest_model` so Fool ORACLE can load it.
+- The model board currently uses the browser validation split. A hidden server-scored test set is the next integrity step; do not present the current score as an official benchmark.
 
-| Route | Purpose |
-|---|---|
-| `/` | Landing (S1) |
-| `/auth` | Sign in (S2), group step |
-| `/app` | Home (S3) |
-| `/app/play` | Classic round (S4) |
-| `/app/result/[id]` | Round result (S7 slice) |
-| `/app/dex`, `/app/ranks`, `/app/me` | Placeholders |
+## 7. Translations and RTL
 
-API routes: `/api/auth/google`, `/api/auth/group`, `/api/auth/guest`, `/api/auth/session`, `/api/auth/logout`, `/api/rounds`, `/api/rounds/[id]/finish`, `/api/submissions`, `/api/stats`, `/api/health`.
+- Message dictionaries are in `lib/i18n.ts`; server helpers in `lib/i18n-server.ts`; client context in `components/I18nProvider.tsx`.
+- Locale is stored in `glyph_locale`; the root layout sets `lang` and `dir`.
+- Arabic display uses Cairo and body uses IBM Plex Sans Arabic; uppercase/tracking are disabled for Arabic.
+- UI numerals are Western 0–9, matching the drawing targets; no Eastern Arabic numerals in class labels.
+- The current translations need a native Arabic/French review before a public launch.
+- RTL CSS is in `app/styles/site.css`; check the back arrows, charts, select controls and fixed bars when editing.
 
-## 7. Data and quality
+## 8. Public data and consent
 
-- Canvas is 560 × 560; the client sends pointer strokes, ink ratio, bounding box, duration and pointer type.
-- The quality gate requires 3–35% ink and a 140–504 px bounding box; the server checks the same ranges.
-- Each round is limited to 10 accepted submissions server-side.
-- The client renders 28 × 28 and 112 × 112 PNGs and sends them as data URLs. The server stores them in `key_28` and `key_112`.
-- **Temporary:** the data contract expects object-storage keys. Moving these PNGs to a SurrealDB bucket (or another object store) is the next data milestone. Do not scale the current data-URL approach to the full class.
+Every accepted drawing is stored with:
 
-## 8. Security
+- `source = "public"` (or `class` for class data),
+- `session_type = "home" | "kiosk"`,
+- `consent_version = "v1"`.
 
-- `.env.local` contains the DB password, Google client secret and `AUTH_SECRET`. It is git-ignored; never commit it.
-- The DB root password and Google client secret were shared in the planning chat. **Rotate both** before a real launch. The app does not use the DB root password.
-- The app uses the scoped database user `glyph_app` (OWNER on `glyph`). For production, create a separate runtime user with `EDITOR` for the app and keep `OWNER` only for migrations.
-- Session cookies are HTTP-only, `SameSite=Lax`, and `Secure` in production.
-- There is no rate limiting yet; add it before exposing the API publicly.
+The consent banner and privacy page explain the use. Raw public drawings are not displayed on the wall without a separate display opt-in. A deletion request can exclude future exports; a model already trained cannot be un-trained.
 
-## 9. Next milestone
+Images are still stored as data URLs in `key_28`/`key_112`. Move them to object storage before scaling.
 
-1. Complete a live Google sign-in test and confirm the guest merge with a real account.
-2. Move images to a bucket, store object keys and a perceptual hash, and remove data URLs from the DB.
-3. Add the Python export CLI (`tools/export.py`) and the manifest.
-4. Connect the trained CNN and the reveal; then Daily, Boss and Blitz.
-5. Build the full Dex, Ranks and share card; add server-side image checks and rate limiting.
+## 9. Known limits
 
-## 10. Notes for the next Next.js agent
+- Model leaderboard is self-reported, not hidden-test scored.
+- Image storage is temporary data URLs.
+- The official export CLI and report statistics are not rebuilt for the new provenance fields yet.
+- The trainer is CPU-first; WebGL/WASM benchmarking and a worker are next.
+- Read ORACLE's Mind, model duels, daily model challenges and 3D avatars are P1.
+- Native French/Arabic review is required before launch.
 
-This project uses **Next.js 16 with Cache Components**. The old route-segment configs `export const dynamic = "force-dynamic"` and `export const runtime = "nodejs"` are rejected at compile time. Dynamic pages use:
+## 10. Security
 
-```ts
-import { connection } from "next/server";
+- `.env.local` contains secrets and is ignored.
+- Rotate the Google client secret and database root password that were shared during planning.
+- Use a scoped database user in the app; keep root for provisioning.
+- Add rate limiting before exposing the API publicly.
 
-export const instant = false;
-await connection();
-```
+## 11. Next.js 16 notes
 
-Do not add those old exports back. Read `node_modules/next/dist/docs/` before changing routing, caching or request APIs. Fonts are loaded with `next/font/google`.
+This project uses Cache Components. The old `export const dynamic = "force-dynamic"` and `export const runtime = "nodejs"` segment configs are rejected. Dynamic pages use `export const instant = false` and `await connection()`. Read `node_modules/next/dist/docs/` before changing routing/caching.

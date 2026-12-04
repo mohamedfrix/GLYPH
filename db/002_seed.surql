@@ -1,13 +1,3 @@
-UPSERT group:g1 SET name = 'G1', code = 'g1', color = 'yellow';
-UPSERT group:g2 SET name = 'G2', code = 'g2', color = 'peach';
-UPSERT group:g3 SET name = 'G3', code = 'g3', color = 'mint';
-UPSERT group:g4 SET name = 'G4', code = 'g4', color = 'lavender';
-UPSERT group:g5 SET name = 'G5', code = 'g5', color = 'sky';
-UPSERT group:g6 SET name = 'G6', code = 'g6', color = 'pink';
-UPSERT group:g7 SET name = 'G7', code = 'g7', color = 'yellow';
-UPSERT group:g8 SET name = 'G8', code = 'g8', color = 'peach';
-UPSERT group:g9 SET name = 'G9', code = 'g9', color = 'mint';
-UPSERT group:g10 SET name = 'G10', code = 'g10', color = 'lavender';
 UPSERT campaign:classic SET slug = 'classic-baseline', title = 'Classic baseline', mode = 'classic', split = 'enrich', target_total = 2000, status = 'active', model_feedback = true, leaderboard = true;
 UPSERT campaign:italic SET slug = 'italic-week1', title = 'Italic week 1', mode = 'daily', style = 'italic', split = 'enrich', target_total = 500, status = 'active';
 UPSERT campaign:tiny SET slug = 'tiny-week1', title = 'Tiny week 1', mode = 'daily', style = 'tiny', split = 'enrich', target_total = 500, status = 'active';

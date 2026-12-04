@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "@/components/I18nProvider";
 
 const SIZE = 560;
 const DIGITS = 10;
@@ -11,7 +12,7 @@ const DIGITS = 10;
 type Point = [number, number];
 type Stroke = Point[];
 type Bbox = { x: number; y: number; w: number; h: number };
-type Quality = { ink: number; bbox: Bbox; ok: boolean; title: string; detail: string };
+type Quality = { ink: number; bbox: Bbox; ok: boolean; kind: "good" | "tooLittle" | "tooMuch" | "tooSmall" | "tooBig" };
 
 function measure(canvas: HTMLCanvasElement): Quality | null {
   const context = canvas.getContext("2d");
@@ -44,13 +45,13 @@ function measure(canvas: HTMLCanvasElement): Quality | null {
   const ink = count / (SIZE * SIZE);
   const ok = ink >= 0.03 && ink <= 0.35 && w >= 140 && h >= 140 && w <= 504 && h <= 504;
 
-  let detail = `Ink ${Math.round(ink * 100)}% · fills ${Math.round((Math.max(w, h) / SIZE) * 100)}% of the box`;
-  if (ink < 0.03) detail = "Draw a little more. The pen needs more ink.";
-  else if (ink > 0.35) detail = "A lot of ink. Lift the pen sooner.";
-  else if (w < 140 || h < 140) detail = "A little bigger. Fill 25% of the box or more.";
-  else if (w > 504 || h > 504) detail = "A little smaller. Leave a margin around the digit.";
+  let kind: Quality["kind"] = "good";
+  if (ink < 0.03) kind = "tooLittle";
+  else if (ink > 0.35) kind = "tooMuch";
+  else if (w < 140 || h < 140) kind = "tooSmall";
+  else if (w > 504 || h > 504) kind = "tooBig";
 
-  return { ink, bbox: { x: minX, y: minY, w, h }, ok, title: ok ? "Good" : "Adjust", detail };
+  return { ink, bbox: { x: minX, y: minY, w, h }, ok, kind };
 }
 
 function renderPng(strokes: Stroke[], size: number): string {
@@ -90,6 +91,7 @@ function renderPng(strokes: Stroke[], size: number): string {
 
 export default function PlayClient({ name }: { name: string }) {
   const router = useRouter();
+  const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const strokeRef = useRef<Stroke>([]);
@@ -143,7 +145,7 @@ export default function PlayClient({ name }: { name: string }) {
         setRound({ id: data.round, digits: data.digits });
       })
       .catch(() => {
-        if (!cancelled) setError("Could not start the round. Refresh and try again.");
+        if (!cancelled) setError(t("play.startError"));
       });
     return () => {
       cancelled = true;
@@ -239,7 +241,7 @@ export default function PlayClient({ name }: { name: string }) {
       setAccepted((value) => value + 1);
       advance();
     } catch {
-      setError("Not saved. Check the drawing, then press Next again.");
+      setError(t("play.notSaved"));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -362,12 +364,10 @@ export default function PlayClient({ name }: { name: string }) {
     return (
       <main className="field field--peach play-page">
         <div className="play-content">
-          <h1 className="play-prompt">Get ready…</h1>
-          <p className="caption">{error || "Starting the round."}</p>
+          <h1 className="play-prompt">{t("play.getReady")}</h1>
+          <p className="caption">{error || t("play.starting")}</p>
           {error ? (
-            <Link className="btn btn--primary" href="/app">
-              Back to home
-            </Link>
+            <Link className="btn btn--primary" href="/app">{t("common.back")}</Link>
           ) : null}
         </div>
       </main>
@@ -381,12 +381,12 @@ export default function PlayClient({ name }: { name: string }) {
       <div className="play-content">
         <div className="play-hud">
           <div className="hud">
-            <Link className="icon-btn" href="/app" aria-label="Quit round" title="Quit round">
+            <Link className="icon-btn" href="/app" aria-label={t("play.quit")} title={t("play.quit")}>
               <Image src="/icons/close.svg" alt="" width={22} height={22} unoptimized />
             </Link>
             <div style={{ flex: 1 }}>
               <p className="label">
-                Classic · {index + 1} of {DIGITS}
+                {t("play.round", { n: index + 1, total: DIGITS })}
               </p>
               <div className="slots" aria-hidden="true">
                 {Array.from({ length: DIGITS }, (_, i) => (
@@ -397,14 +397,14 @@ export default function PlayClient({ name }: { name: string }) {
                 ))}
               </div>
             </div>
-            <span className={`timer ${timeLeft <= 2 ? "timer--low" : ""}`} aria-label={`${timeLeft} seconds left`}>
+            <span className={`timer ${timeLeft <= 2 ? "timer--low" : ""}`} aria-label={t("play.time", { n: timeLeft })}>
               <Image src="/icons/timer.svg" alt="" width={18} height={18} unoptimized />
-              {timeLeft}s
+              {t("play.time", { n: timeLeft })}
             </span>
           </div>
         </div>
 
-        <h1 className="play-prompt">Draw a {digit}</h1>
+        <h1 className="play-prompt">{t("play.draw", { digit })}</h1>
 
         <div className="canvas-frame">
           <div className="canvas-wrap">
@@ -419,50 +419,61 @@ export default function PlayClient({ name }: { name: string }) {
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
             />
-            {!hasInk ? <span className="canvas-hint">→ Draw here</span> : null}
+            {!hasInk ? <span className="canvas-hint">→ {t("play.hint")}</span> : null}
           </div>
         </div>
 
         <div className="card quality-card">
           <div className="quality-head">
-            <span className="label">Quality</span>
-            <strong style={{ fontSize: 15 }}>{quality?.title ?? "Waiting"}</strong>
+            <span className="label">{t("play.quality")}</span>
+            <strong style={{ fontSize: 15 }}>
+              {quality ? t(quality.ok ? "play.good" : "play.adjust") : t("play.waiting")}
+            </strong>
           </div>
           <div className="quality-blocks" aria-hidden="true">
             {Array.from({ length: 10 }, (_, i) => (
               <span key={i} className={quality?.ok && i < 8 ? "on" : timeLeft <= 2 && i < 2 ? "on-low" : ""} />
             ))}
           </div>
-          <p>{quality?.detail ?? "Starts measuring with your first stroke."}</p>
+          <p>
+            {quality
+              ? quality.kind === "good"
+                ? t("play.goodDetail", {
+                    ink: Math.round(quality.ink * 100),
+                    fill: Math.round((Math.max(quality.bbox.w, quality.bbox.h) / SIZE) * 100),
+                  })
+                : t(`play.${quality.kind}`)
+              : t("play.startMeasure")}
+          </p>
         </div>
 
         {error ? <p className="auth-error">{error}</p> : null}
         <p className="caption" style={{ textAlign: "center" }}>
-          {accepted} saved · {name}
+          {accepted} {t("play.saved")} · {name === "Guest" ? t("common.guest") : name}
         </p>
       </div>
 
       <div className="playbar">
-        <button className="icon-btn" type="button" onClick={undo} disabled={saving} aria-label="Undo">
+        <button className="icon-btn" type="button" onClick={undo} disabled={saving} aria-label={t("play.undo")}>
           <Image src="/icons/undo.svg" alt="" width={24} height={24} unoptimized />
         </button>
-        <button className="icon-btn" type="button" onClick={clear} disabled={saving} aria-label="Clear">
+        <button className="icon-btn" type="button" onClick={clear} disabled={saving} aria-label={t("play.clear")}>
           <Image src="/icons/clear.svg" alt="" width={24} height={24} unoptimized />
         </button>
         <button
           className={`icon-btn ${grid ? "is-on" : ""}`}
           type="button"
           onClick={() => setGrid((value) => !value)}
-          aria-label="Toggle grid"
+          aria-label={t("play.grid")}
           aria-pressed={grid}
         >
           <Image src="/icons/grid.svg" alt="" width={24} height={24} unoptimized />
         </button>
-        <button className="icon-btn" type="button" onClick={skip} disabled={saving} aria-label="Skip this digit">
+        <button className="icon-btn" type="button" onClick={skip} disabled={saving} aria-label={t("play.skip")}>
           <Image src="/icons/skip.svg" alt="" width={24} height={24} unoptimized />
         </button>
         <button className="btn btn--primary" type="button" onClick={() => void saveCurrent()} disabled={!quality?.ok || saving}>
-          {saving ? "Saving…" : "Next"}
+          {saving ? t("play.saving") : t("play.next")}
         </button>
       </div>
     </main>

@@ -7,7 +7,8 @@ export async function POST() {
     const user = await createGuestUser();
     await createSession(user.google_sub);
     return NextResponse.json({ user });
-  } catch {
+  } catch (error) {
+    console.error("guest_failed", error);
     return NextResponse.json({ error: "guest_failed" }, { status: 500 });
   }
 }

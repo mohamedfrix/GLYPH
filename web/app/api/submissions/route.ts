@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { cookies } from "next/headers";
 import { readSession } from "@/lib/session";
 import { getUserBySub } from "@/lib/users";
 import { dbOne, dbQuery } from "@/lib/db";
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
   }
 
   const body = parsed.data;
+  const store = await cookies();
+  const sessionType = store.get("glyph_session_type")?.value === "kiosk" ? "kiosk" : "home";
   const user = await getUserBySub(session.sub);
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -66,6 +69,9 @@ export async function POST(request: Request) {
         campaign = type::record("campaign", "classic"),
         label = $label,
         split = "enrich",
+        source = "public",
+        session_type = $sessionType,
+        consent_version = "v1",
         strokes = $strokes,
         ink_ratio = $ink,
         bbox = $bbox,
@@ -99,6 +105,7 @@ export async function POST(request: Request) {
       pointer: body.pointerType,
       image28: body.image28 ?? "",
       image112: body.image112 ?? "",
+      sessionType,
     },
   );
 
