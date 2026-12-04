@@ -238,3 +238,34 @@ export async function getQuestStatus(userId: string): Promise<QuestStatus> {
   const reasons = new Set(rows.map((row) => row.reason));
   return { train: reasons.has("quest_train"), test: reasons.has("quest_test") };
 }
+
+export type DatasetLeaderboardRow = {
+  user: string;
+  name: string;
+  avatar_seed: string | null;
+  digits: number;
+};
+
+export async function getDatasetLeaderboard(limit = 20): Promise<DatasetLeaderboardRow[]> {
+  const rows = await dbAll<{ user: string; digits: number }>(
+    `SELECT user, count() AS digits
+      FROM submission
+      WHERE status = "accepted"
+      GROUP BY user
+      ORDER BY digits DESC
+      LIMIT $limit;`,
+    { limit },
+  );
+  if (rows.length === 0) return [];
+  const users = await dbAll<{ id: string; name: string; avatar_seed: string | null }>(
+    `SELECT id, name, avatar_seed FROM user WHERE id IN $ids;`,
+    { ids: rows.map((row) => row.user) },
+  );
+  const byId = new Map(users.map((user) => [user.id, user]));
+  return rows.map((row) => ({
+    user: row.user,
+    digits: row.digits,
+    name: byId.get(row.user)?.name ?? "—",
+    avatar_seed: byId.get(row.user)?.avatar_seed ?? null,
+  }));
+}

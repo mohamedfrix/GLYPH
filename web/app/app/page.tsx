@@ -60,7 +60,7 @@ export default async function HomePage() {
         </div>
         <ConsentBanner />
 
-        <ConnectAccount isGuest={isGuest} name={user.name} email={user.email} />
+        <ConnectAccount isGuest={isGuest} name={user.name} email={user.email} avatar={avatar} />
 
         <div className="stat-grid">
           <div className="stat-card">

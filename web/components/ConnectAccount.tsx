@@ -8,10 +8,12 @@ export default function ConnectAccount({
   isGuest,
   name,
   email,
+  avatar,
 }: {
   isGuest: boolean;
   name: string;
   email: string;
+  avatar?: string;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -23,10 +25,13 @@ export default function ConnectAccount({
   if (!isGuest) {
     return (
       <section className="card connect-card connect-card--done">
-        <div>
-          <span className="label">{t("connect.title")}</span>
-          <strong>{name}</strong>
-          <p className="caption">{email}</p>
+        <div className="connect-identity">
+          {avatar ? <img src={avatar} alt="" className="connect-avatar" /> : null}
+          <div>
+            <span className="label">{t("connect.title")}</span>
+            <strong>{name}</strong>
+            <p className="caption">{email}</p>
+          </div>
         </div>
         <span className="chip quest-check quest-check--done">✓ {t("connect.connected")}</span>
       </section>

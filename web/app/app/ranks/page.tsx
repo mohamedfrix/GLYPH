@@ -1,22 +1,121 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { avatarUrl, avatarUrlFromConfig } from "@/lib/avatar";
+import { avatarUrlFromConfig } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
 import { readSession } from "@/lib/session";
-import { getLeaderboard, getModelLeaderboard, getUserBySub } from "@/lib/users";
+import {
+  getDatasetLeaderboard,
+  getLeaderboard,
+  getModelLeaderboard,
+  getUserBySub,
+} from "@/lib/users";
 
 export const instant = false;
 
-export default async function RanksPage() {
+type Tab = "players" | "models" | "data";
+
+type Entry = {
+  uid: string;
+  name: string;
+  avatarSeed: string | null;
+  score: number;
+  label: string;
+  sub?: string;
+};
+
+function Podium({ entries, currentId }: { entries: Entry[]; currentId: string }) {
+  if (entries.length === 0) return null;
+  const order = [1, 0, 2].filter((index) => entries[index]);
+  const layout = entries.length === 1 ? "podium--single" : entries.length === 2 ? "podium--two" : "";
+  return (
+    <div className={`podium ${layout}`}>
+      {order.map((index) => {
+        const entry = entries[index];
+        const place = index + 1;
+        return (
+          <article className={`podium-place podium-place--${place} ${entry.uid === currentId ? "is-you" : ""}`} key={`${entry.uid}-${place}`}>
+            <span className="podium-rank">{place}</span>
+            {place === 1 ? <span className="podium-crown" aria-hidden="true">♛</span> : null}
+            <img
+              className="podium-avatar"
+              src={avatarUrlFromConfig({ seed: entry.avatarSeed ?? entry.name })}
+              alt=""
+            />
+            <strong className="podium-name">{entry.name}</strong>
+            {entry.sub ? <span className="podium-sub">{entry.sub}</span> : null}
+            <span className="podium-score">
+              {entry.score.toLocaleString("en-US")} <small>{entry.label}</small>
+            </span>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export default async function RanksPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await connection();
   const { t } = await getT();
-  const session = await readSession();
-  if (!session) redirect("/start");
-  const user = await getUserBySub(session.sub);
-  if (!user) redirect("/start");
+  const params = await searchParams;
+  const tab: Tab = params.tab === "models" || params.tab === "data" ? params.tab : "players";
 
-  const [board, models] = await Promise.all([getLeaderboard(20), getModelLeaderboard(20)]);
+  const session = await readSession();
+  if (!session) redirect("/auth");
+  const user = await getUserBySub(session.sub);
+  if (!user) redirect("/auth");
+
+  const [board, models, dataset] = await Promise.all([
+    getLeaderboard(20),
+    getModelLeaderboard(20),
+    getDatasetLeaderboard(20),
+  ]);
+
+  const entries: Entry[] =
+    tab === "players"
+      ? board.map((row) => ({
+          uid: row.id,
+          name: row.name,
+          avatarSeed: row.avatar_seed,
+          score: row.xp,
+          label: t("ranks.xpShort"),
+        }))
+      : tab === "models"
+        ? models.map((run) => ({
+            uid: run.user,
+            name: run.user_name ?? run.name,
+            avatarSeed: run.avatar_seed ?? null,
+            score: Math.round(run.accuracy * 100),
+            label: "%",
+            sub: run.name,
+          }))
+        : dataset.map((row) => ({
+            uid: row.user,
+            name: row.name,
+            avatarSeed: row.avatar_seed,
+            score: row.digits,
+            label: t("ranks.digitsShort"),
+          }));
+
+  const podium = entries.slice(0, 3);
+  const rest = entries.slice(3);
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "players", label: t("ranks.tabPlayers") },
+    { id: "models", label: t("ranks.tabModels") },
+    { id: "data", label: t("ranks.tabData") },
+  ];
+  const description =
+    tab === "players"
+      ? t("ranks.playersSub")
+      : tab === "models"
+        ? t("ranks.modelsSub")
+        : t("ranks.dataSub");
+  const empty =
+    tab === "players" ? t("home.noRounds") : tab === "models" ? t("ranks.noModels") : t("ranks.noData");
 
   return (
     <main className="field field--sky ranks-page">
@@ -26,42 +125,56 @@ export default async function RanksPage() {
           <p className="auth-sub">{t("ranks.sub")}</p>
         </header>
 
-        <div className="ranks-grid">
-          <section className="card ranks-board">
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <h2 className="section-title" style={{ fontSize: 26, margin: 0 }}>{t("ranks.players")}</h2>
-              <Link className="btn" href="/app/play">{t("ranks.play")}</Link>
-            </div>
-            {board.length === 0 ? <p className="caption">{t("home.noRounds")}</p> : null}
-            {board.map((row, index) => (
-              <div className={`board-row ${row.id === user.id ? "board-you" : ""}`} key={`${row.name}-${index}`}>
-                <span className="board-rank">{index + 1}</span>
-                <img className="board-avatar" src={avatarUrlFromConfig({ seed: row.avatar_seed ?? row.name })} alt="" />
-                <span className="board-name">{row.name}</span>
-                <span className="board-xp">{row.xp.toLocaleString("en-US")} XP</span>
-              </div>
-            ))}
-          </section>
+        <nav className="ranks-tabs" aria-label={t("ranks.title")}>
+          {tabs.map((item) => (
+            <Link
+              key={item.id}
+              href={`/app/ranks?tab=${item.id}`}
+              className={`ranks-tab ${tab === item.id ? "is-active" : ""}`}
+              aria-current={tab === item.id ? "page" : undefined}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
 
-          <section className="card ranks-board">
+        <section className="ranks-hero card">
+          <div>
+            <p className="label">{t("ranks.topThree")}</p>
+            <h2>{description}</h2>
+          </div>
+          <Link className="btn btn--primary" href={tab === "models" ? "/app/trainer" : "/app/play"}>
+            {tab === "models" ? t("ranks.train") : t("ranks.play")}
+          </Link>
+        </section>
+
+        {podium.length > 0 ? <Podium entries={podium} currentId={user.id} /> : <p className="card ranks-empty">{empty}</p>}
+
+        {rest.length > 0 ? (
+          <section className="card ranks-list" aria-label={t("ranks.everyone")}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <h2 className="section-title" style={{ fontSize: 26, margin: 0 }}>{t("ranks.models")}</h2>
-              <Link className="btn btn--primary" href="/app/trainer">{t("ranks.train")}</Link>
+              <h2 className="section-title" style={{ fontSize: 24, margin: 0 }}>{t("ranks.everyone")}</h2>
+              <span className="caption">{t("ranks.count", { count: entries.length })}</span>
             </div>
-            {models.length === 0 ? <p className="caption">{t("ranks.noModels")}</p> : null}
-            {models.map((run, index) => (
-              <div className="board-row" key={run.id}>
-                <span className="board-rank">{index + 1}</span>
-                <img className="board-avatar" src={avatarUrlFromConfig({ seed: run.avatar_seed ?? run.user_name ?? run.name })} alt="" />
+            {rest.map((entry, index) => (
+              <div className={`board-row ${entry.uid === user.id ? "board-you" : ""}`} key={`${entry.uid}-${index}`}>
+                <span className="board-rank">{index + 4}</span>
+                <img
+                  className="board-avatar"
+                  src={avatarUrlFromConfig({ seed: entry.avatarSeed ?? entry.name })}
+                  alt=""
+                />
                 <span className="board-name">
-                  {run.user_name ?? run.name}
-                  <small className="board-sub">{run.name}</small>
+                  {entry.name}
+                  {entry.sub ? <small className="board-sub">{entry.sub}</small> : null}
                 </span>
-                <span className="board-xp">{Math.round(run.accuracy * 100)}%</span>
+                <span className="board-xp">
+                  {entry.score.toLocaleString("en-US")} {entry.label}
+                </span>
               </div>
             ))}
           </section>
-        </div>
+        ) : null}
       </div>
     </main>
   );

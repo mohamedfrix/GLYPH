@@ -289,7 +289,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
 
   const saveCurrent = useCallback(async () => {
     const currentQuality = qualityRef.current;
-    if (!round || !currentQuality?.ok || savingRef.current || receipt) return;
+    if (!round || !currentQuality?.ok || savingRef.current || (receipt && receipt.kind !== "checking")) return;
     cancelAuto();
     savingRef.current = true;
     setSaving(true);
@@ -355,7 +355,9 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (!round || done || saving || booting || finishing || receipt) return;
+    if (!round || done || saving || booting || finishing) return;
+    if (receipt && receipt.kind !== "checking") return;
+    if (receipt?.kind === "checking") setReceipt(null);
     cancelAuto();
     event.currentTarget.setPointerCapture(event.pointerId);
     drawingRef.current = true;
@@ -410,14 +412,21 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
     qualityRef.current = result;
     setQuality(result);
 
-    // Submission is explicit: Done, or the timer at zero. This keeps the
-    // receipt legible and prevents a second auto-save racing the next digit.
-
+    if (result?.ok && round) {
+      // Make the check visible immediately, then debounce the network write.
+      // The old flow waited for Done or the timer, which felt like a freeze.
+      setReceipt({ kind: "checking", digit: round.digits[index] });
+      cancelAuto();
+      autoRef.current = window.setTimeout(() => {
+        saveCurrentRef.current();
+      }, 650);
+    }
   }
 
   function undo() {
     if (saving) return;
     cancelAuto();
+    if (receipt?.kind === "checking") setReceipt(null);
     strokesRef.current = strokesRef.current.slice(0, -1);
     const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
@@ -451,6 +460,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   function clear() {
     if (saving) return;
     cancelAuto();
+    if (receipt?.kind === "checking") setReceipt(null);
     resetCanvas();
     setError("");
   }
