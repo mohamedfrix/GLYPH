@@ -40,12 +40,15 @@ export async function POST(request: Request) {
   const user = await getUserBySub(session.sub);
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const round = await dbOne<{ id: string; accepted: number }>(
+  const round = await dbOne<{ id: string; accepted: number; mode?: string; digits?: number[] | null }>(
     `SELECT * FROM round WHERE id = type::record($round) AND user = type::record($user) LIMIT 1;`,
     { round: body.roundId, user: user.id },
   );
   if (!round) return NextResponse.json({ error: "round_not_found" }, { status: 404 });
-  if (round.accepted >= 10) {
+  if (Array.isArray(round.digits) && round.digits.length > 0 && !round.digits.includes(body.label)) {
+    return NextResponse.json({ error: "invalid_label_for_round" }, { status: 422 });
+  }
+  if (round.mode !== "blitz" && round.accepted >= 10) {
     return NextResponse.json({ error: "round_full" }, { status: 409 });
   }
 

@@ -1,9 +1,12 @@
+import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import ConsentBanner from "@/components/ConsentBanner";
 import ConnectAccount from "@/components/ConnectAccount";
+import TourBlitzCard from "@/components/TourBlitzCard";
+import TourReplayButton from "@/components/TourReplayButton";
 import KioskReset from "@/components/KioskReset";
 import { avatarUrl, avatarUrlFromConfig } from "@/lib/avatar";
 import { getT } from "@/lib/i18n-server";
@@ -59,6 +62,7 @@ export default async function HomePage() {
           <p>{isGuest ? t("home.guestSub") : t("home.playerSub", { streak: user.streak })}</p>
         </div>
         <ConsentBanner />
+        <TourReplayButton />
 
         <ConnectAccount isGuest={isGuest} name={user.name} email={user.email} avatar={avatar} />
 
@@ -115,6 +119,10 @@ export default async function HomePage() {
                 <>
                   <div className="model-summary__score">{bestAccuracy}%</div>
                   <p className="caption">{t("home.modelBest", { accuracy: bestAccuracy ?? 0 })} · {bestModel.params.toLocaleString("en-US")} {t("common.params")}</p>
+                  <Link className="text-link" href={`/app/models/${bestModel.id}`} style={{ display: "inline-block", fontWeight: 800, marginTop: 4 }}>
+                    {t("modelCard.title")} →
+                  </Link>
+                  <p className="caption" style={{ marginTop: 6 }}>{t("models.ttlBody")}</p>
                 </>
               ) : (
                 <p className="caption" style={{ marginTop: 8 }}>{t("home.modelEmpty")}</p>
@@ -145,12 +153,40 @@ export default async function HomePage() {
                   <span className="mode-card__body">{t("home.bossBody")}</span>
                   <span className="mode-card__arrow" aria-hidden="true">→</span>
                 </Link>
-                <div className="mode-card mode-card--peach mode-card--disabled" aria-disabled="true">
-                  <span className="mode-card__index">04</span>
-                  <span className="mode-card__title">{t("home.blitz")}</span>
-                  <span className="mode-card__body">{t("home.blitzBody")}</span>
-                  <span className="mode-card__chips"><span className="chip">{t("common.soon")}</span></span>
-                </div>
+                <TourBlitzCard />
+              </div>
+            </section>
+
+            <section>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <h2 className="section-title" style={{ margin: 0 }}>{t("home.challenges")}</h2>
+                <Link className="text-link" href="/app/challenges" style={{ fontWeight: 800 }}>
+                  {t("challenges.viewAll")} →
+                </Link>
+              </div>
+              <div className="mode-grid" style={{ gridTemplateColumns: "minmax(0, 1fr)", marginTop: 12 }}>
+                <Link
+                  href="/app/challenges/the-forgetting"
+                  className="mode-card mode-card--sky mode-card--challenge"
+                  aria-label={t("challenge.forgetting")}
+                  style={{ minHeight: 190 }}
+                >
+                  <Image
+                    src="/brand/mascot/png/B4-expression-confident-256.png"
+                    alt=""
+                    width={132}
+                    height={132}
+                    className="mode-card__mascot"
+                  />
+                  <span className="mode-card__index">C1</span>
+                  <span className="mode-card__title">{t("challenge.forgetting")}</span>
+                  <span className="mode-card__body">{t("home.challengeForgettingBody")}</span>
+                  <span className="mode-card__chips">
+                    <span className="chip">{t("home.challengeForgettingMeta")}</span>
+                    <span className="chip">{t("home.challengeStart")}</span>
+                  </span>
+                  <span className="mode-card__arrow" aria-hidden="true">→</span>
+                </Link>
               </div>
             </section>
 

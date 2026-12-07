@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useCallback } from "react";
 import BottomNav from "@/components/BottomNav";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import OnboardingTour from "@/components/OnboardingTour";
 import { useT } from "@/components/I18nProvider";
 
 const TITLES: Record<string, string> = {
@@ -17,10 +18,19 @@ const TITLES: Record<string, string> = {
   "/app/avatar": "nav.avatar",
   "/app/me": "common.profile",
   "/app/boss": "home.boss",
+  "/app/blitz": "home.blitz",
+  "/app/challenges": "challenges.title",
+  "/app/challenges/the-forgetting": "challenge.forgetting",
+  "/app/challenges/the-forgetting/room": "challenge.forgetting",
+  "/app/challenges/the-forgetting/prototype": "challenge.forgetting",
+  "/app/challenges/the-forgetting/learn/simple": "challenge.forgetting",
+  "/app/challenges/the-forgetting/learn/academic": "challenge.forgetting",
+  "/app/models": "modelCard.title",
 };
 
 function titleKey(pathname: string): string {
   if (pathname.startsWith("/app/result/")) return "result.complete";
+  if (pathname.startsWith("/app/models/")) return "modelCard.title";
   return TITLES[pathname] ?? "nav.home";
 }
 
@@ -99,6 +109,7 @@ export default function AppShell({
       </header>
       <div className="app-shell__body">{children}</div>
       <BottomNav isGuest={isGuest} />
+      <OnboardingTour />
     </div>
   );
 }

@@ -8,6 +8,8 @@ import {
   JetBrains_Mono,
 } from "next/font/google";
 import "./globals.css";
+import "katex/dist/katex.min.css";
+import "driver.js/dist/driver.css";
 import { I18nProvider } from "@/components/I18nProvider";
 import LanguageGate from "@/components/LanguageGate";
 import { getLocale, readLocaleCookie } from "@/lib/i18n-server";

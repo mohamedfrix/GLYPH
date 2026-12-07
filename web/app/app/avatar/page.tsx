@@ -13,5 +13,6 @@ export default async function AvatarPage() {
   const user = await getUserBySub(session.sub);
   if (!user) redirect("/start");
 
-  return <AvatarBuilder initialSeed={user.avatar_seed ?? user.google_sub} initialConfig={user.avatar_config ?? "{}"} />;
+  return <AvatarBuilder initialSeed={user.avatar_seed ?? user.google_sub} initialConfig={user.avatar_config ?? "{}"}
+      xp={user.xp} />;
 }

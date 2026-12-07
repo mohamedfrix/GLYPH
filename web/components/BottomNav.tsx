@@ -26,7 +26,13 @@ export default function BottomNav({ isGuest = false }: { isGuest?: boolean }) {
               ? pathname.startsWith("/app/play") || pathname.startsWith("/app/result")
               : pathname.startsWith(item.href);
         return (
-          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className="bottomnav__item">
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className="bottomnav__item"
+            data-tour={item.key === "nav.play" ? "nav-play" : item.key === "nav.train" ? "nav-trainer" : undefined}
+          >
             <span className="bottomnav__icon">
               <Image src={item.icon} alt="" width={24} height={24} unoptimized />
             </span>

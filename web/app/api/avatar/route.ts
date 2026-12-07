@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { avatarSvg, resolveAvatarConfig } from "@/lib/avatar";
+import type { AvatarAccessory, AvatarHeadwear } from "@/lib/avatar-accessories";
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -14,6 +15,8 @@ export async function GET(request: Request) {
     pants: params.get("pants") ?? undefined,
     shoes: params.get("shoes") ?? undefined,
     background: params.get("background") ?? undefined,
+    headwear: (params.get("headwear") as AvatarHeadwear | null) ?? undefined,
+    accessory: (params.get("accessory") as AvatarAccessory | null) ?? undefined,
   };
   const resolved = resolveAvatarConfig(config.seed, JSON.stringify(config));
   const svg = await avatarSvg(resolved, 256);

@@ -1,6 +1,13 @@
 import { Avatar, Style } from "@dicebear/core";
 import { get } from "@dicebear/styles";
 import type { UserRecord } from "@/lib/users";
+import {
+  AVATAR_ACCESSORIES,
+  AVATAR_HEADWEAR,
+  avatarArt,
+  type AvatarAccessory,
+  type AvatarHeadwear,
+} from "@/lib/avatar-accessories";
 
 export type AvatarConfig = {
   seed?: string;
@@ -13,6 +20,8 @@ export type AvatarConfig = {
   pants?: string;
   shoes?: string;
   background?: string;
+  headwear?: AvatarHeadwear;
+  accessory?: AvatarAccessory;
 };
 
 export const AVATAR_DEFAULTS: Required<AvatarConfig> = {
@@ -26,6 +35,8 @@ export const AVATAR_DEFAULTS: Required<AvatarConfig> = {
   pants: "111111",
   shoes: "fff8e7",
   background: "ffd43b",
+  headwear: "none",
+  accessory: "none",
 };
 
 export const AVATAR_TOPS = ["short", "spiky", "bob", "longWavy", "curly", "braids", "beanie", "cap"];
@@ -81,6 +92,12 @@ export function resolveAvatarConfig(
     pants: hex(parsed.pants) ?? AVATAR_DEFAULTS.pants,
     shoes: hex(parsed.shoes) ?? AVATAR_DEFAULTS.shoes,
     background: hex(parsed.background) ?? AVATAR_DEFAULTS.background,
+    headwear: AVATAR_HEADWEAR.includes(parsed.headwear as AvatarHeadwear)
+      ? (parsed.headwear as AvatarHeadwear)
+      : AVATAR_DEFAULTS.headwear,
+    accessory: AVATAR_ACCESSORIES.includes(parsed.accessory as AvatarAccessory)
+      ? (parsed.accessory as AvatarAccessory)
+      : AVATAR_DEFAULTS.accessory,
   };
 }
 
@@ -91,9 +108,9 @@ export function avatarUrl(user: Pick<UserRecord, "avatar_seed" | "avatar_config"
 
 export function avatarUrlFromConfig(config: AvatarConfig): string {
   const params = new URLSearchParams();
-  for (const key of ["seed", "top", "outfit", "glasses", "skin", "hair", "shirt", "pants", "shoes", "background"] as const) {
+  for (const key of ["seed", "top", "outfit", "glasses", "skin", "hair", "shirt", "pants", "shoes", "background", "headwear", "accessory"] as const) {
     const value = config[key];
-    if (value) params.set(key, value);
+    if (value && value !== "none") params.set(key, value);
   }
   return `/api/avatar?${params.toString()}`;
 }
@@ -101,7 +118,7 @@ export function avatarUrlFromConfig(config: AvatarConfig): string {
 export async function avatarSvg(config: AvatarConfig, size = 256): Promise<string> {
   const resolved = resolveAvatarConfig(config.seed, JSON.stringify(config));
   const style = await voxelStyle();
-  return new Avatar(style, {
+  const base = new Avatar(style, {
     seed: resolved.seed,
     size,
     topVariant: resolved.top,
@@ -114,4 +131,90 @@ export async function avatarSvg(config: AvatarConfig, size = 256): Promise<strin
     shoesColor: resolved.shoes,
     backgroundColor: resolved.background,
   }).toString();
+
+  const { back, front } = avatarArt(resolved.headwear, resolved.accessory);
+  if (!back && !front) return base;
+
+  // Insert back accessories between the background rectangle and the body,
+  // then place headwear and held items above the generated character.
+  let composed = base;
+  if (back) {
+    composed = composed.replace(
+      /(<rect width="128" height="128" fill="[^"]*"\/>)/,
+      `$1${back}`,
+    );
+  }
+  if (front) composed = composed.replace("</svg>", `${front}</svg>`);
+  return composed;
+}
+
+export const AVATAR_UNLOCK_LEVELS = {
+  top: {
+    short: 1,
+    spiky: 1,
+    bob: 1,
+    cap: 2,
+    longWavy: 2,
+    beanie: 3,
+    curly: 3,
+    braids: 4,
+  },
+  outfit: {
+    hoodie: 1,
+    plain: 1,
+    jacket: 2,
+    overalls: 2,
+    stripes: 3,
+    checker: 3,
+    dress: 4,
+    suit: 5,
+  },
+  glasses: {
+    "": 1,
+    round: 2,
+    square: 3,
+    shades: 4,
+    cat: 5,
+  },
+  headwear: {
+    none: 1,
+    partyHat: 1,
+    headphones: 2,
+    propellerCap: 2,
+    wizardHat: 3,
+    cowboyHat: 3,
+    flowerCrown: 4,
+    crown: 5,
+    halo: 6,
+  },
+  accessory: {
+    none: 1,
+    balloon: 1,
+    wand: 2,
+    petCat: 2,
+    book: 2,
+    sword: 3,
+    shield: 4,
+    staff: 5,
+    laptop: 5,
+    boombox: 6,
+    wings: 7,
+    jetpack: 8,
+    cape: 9,
+  },
+} as const;
+
+export type AvatarGroup = keyof typeof AVATAR_UNLOCK_LEVELS;
+
+export function avatarLevel(xp: number): number {
+  return Math.floor(Math.max(0, xp) / 300) + 1;
+}
+
+export function avatarOptionLevel(group: AvatarGroup, value: string): number {
+  const table = AVATAR_UNLOCK_LEVELS[group] as Record<string, number>;
+  return table[value] ?? 1;
+}
+
+export function isAvatarOptionUnlocked(group: AvatarGroup, value: string, level: number): boolean {
+  return avatarOptionLevel(group, value) <= level;
 }

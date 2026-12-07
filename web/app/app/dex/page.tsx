@@ -32,7 +32,7 @@ export default async function DexPage() {
             <h1 className="display">{t("dex.title")}</h1>
             <p className="auth-sub">{t("dex.sub")}</p>
           </div>
-          <section className="card dex-progress">
+          <section className="card dex-progress" data-tour="dex-progress">
             <div className="dex-progress__top">
               <span className="label">{t("dex.progressLabel")}</span>
               <strong>{collected}/10</strong>
@@ -44,7 +44,7 @@ export default async function DexPage() {
           </section>
         </header>
 
-        <div className="dex-grid">
+        <div className="dex-grid" data-tour="dex-grid">
           {Array.from({ length: 10 }, (_, digit) => {
             const value = countMap.get(digit) ?? 0;
             const filled = value > 0;
@@ -72,7 +72,7 @@ export default async function DexPage() {
           })}
         </div>
 
-        <section className="card dex-cta">
+        <section className="card dex-cta" data-tour="dex-cta">
           <div>
             <p className="label">{t("dex.ctaLabel")}</p>
             <h2>{nextDigit === null ? t("dex.allCollected") : t("dex.next", { digit: nextDigit })}</h2>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { avatarUrlFromConfig } from "@/lib/avatar";
+import ModelDetailsButton from "@/components/ModelDetailsButton";
 import { getT } from "@/lib/i18n-server";
 import { readSession } from "@/lib/session";
 import {
@@ -22,6 +23,8 @@ type Entry = {
   score: number;
   label: string;
   sub?: string;
+  href?: string;
+  modelId?: string;
 };
 
 function Podium({ entries, currentId }: { entries: Entry[]; currentId: string }) {
@@ -42,8 +45,13 @@ function Podium({ entries, currentId }: { entries: Entry[]; currentId: string })
               src={avatarUrlFromConfig({ seed: entry.avatarSeed ?? entry.name })}
               alt=""
             />
-            <strong className="podium-name">{entry.name}</strong>
+            {entry.href ? (
+              <Link className="podium-name" href={entry.href}>{entry.name}</Link>
+            ) : (
+              <strong className="podium-name">{entry.name}</strong>
+            )}
             {entry.sub ? <span className="podium-sub">{entry.sub}</span> : null}
+            {entry.modelId ? <ModelDetailsButton modelId={entry.modelId} /> : null}
             <span className="podium-score">
               {entry.score.toLocaleString("en-US")} <small>{entry.label}</small>
             </span>
@@ -92,6 +100,8 @@ export default async function RanksPage({
             score: Math.round(run.accuracy * 100),
             label: "%",
             sub: run.name,
+            href: `/app/models/${run.id}`,
+            modelId: run.id,
           }))
         : dataset.map((row) => ({
             uid: row.user,
@@ -130,6 +140,7 @@ export default async function RanksPage({
             <Link
               key={item.id}
               href={`/app/ranks?tab=${item.id}`}
+              data-tour={`ranks-tab-${item.id}`}
               className={`ranks-tab ${tab === item.id ? "is-active" : ""}`}
               aria-current={tab === item.id ? "page" : undefined}
             >
@@ -148,6 +159,13 @@ export default async function RanksPage({
           </Link>
         </section>
 
+        {tab === "models" ? (
+          <section className="card" style={{ padding: 16 }}>
+            <p className="label" style={{ marginTop: 0 }}>{t("models.ttlTitle")}</p>
+            <p className="caption" style={{ margin: 0 }}>{t("models.ttlBody")}</p>
+          </section>
+        ) : null}
+
         {podium.length > 0 ? <Podium entries={podium} currentId={user.id} /> : <p className="card ranks-empty">{empty}</p>}
 
         {rest.length > 0 ? (
@@ -165,9 +183,10 @@ export default async function RanksPage({
                   alt=""
                 />
                 <span className="board-name">
-                  {entry.name}
+                  {entry.href ? <Link href={entry.href}>{entry.name}</Link> : entry.name}
                   {entry.sub ? <small className="board-sub">{entry.sub}</small> : null}
                 </span>
+                {entry.modelId ? <ModelDetailsButton modelId={entry.modelId} /> : null}
                 <span className="board-xp">
                   {entry.score.toLocaleString("en-US")} {entry.label}
                 </span>

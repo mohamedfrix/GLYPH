@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/components/I18nProvider";
+import { markTourRoundPlayed } from "@/lib/onboarding";
 
 const SIZE = 560;
 const DIGITS = 10;
@@ -89,8 +90,20 @@ function renderPng(strokes: Stroke[], size: number): string {
   return canvas.toDataURL("image/png");
 }
 
-export default function PlayClient({ name, fresh = false }: { name: string; fresh?: boolean }) {
+export default function PlayClient({
+  name,
+  fresh = false,
+  mode = "classic",
+}: {
+  name: string;
+  fresh?: boolean;
+  mode?: "classic" | "blitz";
+}) {
   const router = useRouter();
+  const blitz = mode === "blitz";
+  const roundSeconds = blitz ? 30 : 8;
+  const storageKey = blitz ? "glyph_blitz_round" : "glyph_play_round";
+  const promptDigit = (position: number, digits: number[]) => digits[position % digits.length];
   const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
@@ -101,13 +114,14 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   const autoRef = useRef<number | null>(null);
   const qualityRef = useRef<Quality | null>(null);
   const savingRef = useRef(false);
-  const timeRef = useRef(8);
+  const timeRef = useRef(roundSeconds);
+  const blitzDeadlineRef = useRef<number | null>(null);
   const skipRef = useRef<() => void>(() => {});
   const saveCurrentRef = useRef<() => void>(() => {});
 
   const [round, setRound] = useState<{ id: string; digits: number[] } | null>(null);
   const [index, setIndex] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(8);
+  const [timeLeft, setTimeLeft] = useState(roundSeconds);
   const [quality, setQuality] = useState<Quality | null>(null);
   const [saving, setSaving] = useState(false);
   const [accepted, setAccepted] = useState(0);
@@ -144,7 +158,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   useEffect(() => {
     let cancelled = false;
     if (fresh) {
-      window.sessionStorage.removeItem("glyph_play_round");
+      window.sessionStorage.removeItem(storageKey);
       queueMicrotask(() => {
         setFinishing(false);
         setDone(false);
@@ -153,15 +167,15 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
         setResumed(false);
         setIndex(0);
         setAccepted(0);
-        setTimeLeft(8);
-        timeRef.current = 8;
+        setTimeLeft(roundSeconds);
+        timeRef.current = roundSeconds;
         resetCanvas();
       });
     }
 
     if (!fresh) {
       try {
-        const saved = JSON.parse(window.sessionStorage.getItem("glyph_play_round") ?? "null") as
+        const saved = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null") as
           | { id: string; digits: number[]; index: number; accepted: number }
           | null;
         if (saved?.id && Array.isArray(saved.digits) && saved.digits.length > 0) {
@@ -169,8 +183,8 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
             setRound({ id: saved.id, digits: saved.digits });
             setIndex(Math.min(saved.index, saved.digits.length - 1));
             setAccepted(saved.accepted ?? 0);
-            setTimeLeft(8);
-            timeRef.current = 8;
+            setTimeLeft(roundSeconds);
+            timeRef.current = roundSeconds;
             setResumed(true);
           });
           return () => {
@@ -183,7 +197,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
       }
     }
 
-    fetch("/api/rounds", { method: "POST" })
+    fetch(blitz ? "/api/blitz" : "/api/rounds", { method: "POST" })
       .then((response) => response.json())
       .then((data) => {
         if (cancelled) return;
@@ -199,7 +213,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
       cancelled = true;
       cancelAuto();
     };
-  }, [cancelAuto, fresh, resetCanvas]);
+  }, [blitz, cancelAuto, fresh, resetCanvas, roundSeconds, storageKey]);
 
   useEffect(() => {
     if (!booting) return;
@@ -220,16 +234,16 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   useEffect(() => {
     if (!round || done) return;
     window.sessionStorage.setItem(
-      "glyph_play_round",
+      storageKey,
       JSON.stringify({ id: round.id, digits: round.digits, index, accepted }),
     );
-  }, [round, index, accepted, done]);
+  }, [round, index, accepted, done, storageKey]);
 
   const finishRound = useCallback(() => {
     if (!round || finishing) return;
     setDone(true);
     setFinishing(true);
-    window.sessionStorage.removeItem("glyph_play_round");
+    window.sessionStorage.removeItem(storageKey);
     const started = Date.now();
     fetch(`/api/rounds/${round.id}/finish`, { method: "POST" })
       .catch(() => null)
@@ -240,23 +254,25 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
           router.refresh();
         }, wait);
       });
-  }, [finishing, round, router]);
+  }, [finishing, round, router, storageKey]);
 
   const advance = useCallback(() => {
     if (!round) return;
-    if (index >= round.digits.length - 1) {
+    if (!blitz && index >= round.digits.length - 1) {
       finishRound();
       return;
     }
 
     setIndex((current) => current + 1);
-    setTimeLeft(8);
-    timeRef.current = 8;
+    if (!blitz) {
+      setTimeLeft(roundSeconds);
+      timeRef.current = roundSeconds;
+    }
     resetCanvas();
     setError("");
     setResumed(false);
     setReceipt(null);
-  }, [finishRound, index, resetCanvas, round]);
+  }, [blitz, finishRound, index, resetCanvas, round, roundSeconds]);
 
   const skip = useCallback(() => {
     cancelAuto();
@@ -268,7 +284,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
   }, [skip]);
 
   useEffect(() => {
-    if (!round || done || booting || finishing || receipt || saving) return;
+    if (blitz || !round || done || booting || finishing || receipt || saving) return;
     timeRef.current = 8;
 
     const interval = window.setInterval(() => {
@@ -278,14 +294,31 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [round, index, done, booting, finishing, receipt, saving]);
+  }, [blitz, round, index, done, booting, finishing, receipt, saving]);
 
   useEffect(() => {
-    if (!round || done || booting || finishing || receipt || timeLeft > 0) return;
+    if (!blitz || !round || done || booting || finishing) return;
+    if (blitzDeadlineRef.current === null) {
+      blitzDeadlineRef.current = Date.now() + 30_000;
+    }
+    setTimeLeft(Math.max(0, Math.ceil((blitzDeadlineRef.current - Date.now()) / 1000)));
+    const interval = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil(((blitzDeadlineRef.current ?? Date.now()) - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        window.clearInterval(interval);
+        finishRound();
+      }
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [blitz, booting, done, finishing, finishRound, round]);
+
+  useEffect(() => {
+    if (blitz || !round || done || booting || finishing || receipt || timeLeft > 0) return;
     if (savingRef.current) return;
     if (qualityRef.current?.ok) saveCurrentRef.current();
     else skipRef.current();
-  }, [timeLeft, round, done, booting, finishing, receipt]);
+  }, [blitz, timeLeft, round, done, booting, finishing, receipt]);
 
   const saveCurrent = useCallback(async () => {
     const currentQuality = qualityRef.current;
@@ -293,11 +326,11 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
     cancelAuto();
     savingRef.current = true;
     setSaving(true);
-    setReceipt({ kind: "checking", digit: round.digits[index] });
+    setReceipt({ kind: "checking", digit: promptDigit(index, round.digits) });
     setError("");
 
     const strokes = strokesRef.current;
-    const digit = round.digits[index];
+    const digit = promptDigit(index, round.digits);
     const image28 = renderPng(strokes, 28);
     const image112 = renderPng(strokes, 112);
 
@@ -326,6 +359,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
       }
 
       setAccepted((value) => value + 1);
+      markTourRoundPlayed();
       setReceipt({ kind: "ok", digit });
       window.setTimeout(() => {
         setReceipt(null);
@@ -415,7 +449,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
     if (result?.ok && round) {
       // Make the check visible immediately, then debounce the network write.
       // The old flow waited for Done or the timer, which felt like a freeze.
-      setReceipt({ kind: "checking", digit: round.digits[index] });
+      setReceipt({ kind: "checking", digit: promptDigit(index, round.digits) });
       cancelAuto();
       autoRef.current = window.setTimeout(() => {
         saveCurrentRef.current();
@@ -470,11 +504,11 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
       <main className="field field--peach play-page">
         <div className="play-finish">
           <div className="play-finish__mascot">🤖</div>
-          <p className="label">{t("play.round", { n: DIGITS, total: DIGITS })}</p>
-          <h1 className="display">{t("play.finishing")}</h1>
-          <p className="play-finish__count">{accepted}/{DIGITS}</p>
-          <p className="caption">{t("play.finishingSub")}</p>
-          <div className="play-finish__bar"><span style={{ width: `${(accepted / DIGITS) * 100}%` }} /></div>
+          <p className="label">{blitz ? t("blitz.title") : t("play.round", { n: DIGITS, total: DIGITS })}</p>
+          <h1 className="display">{blitz ? t("blitz.finishing") : t("play.finishing")}</h1>
+          <p className="play-finish__count">{blitz ? accepted : `${accepted}/${DIGITS}`}</p>
+          <p className="caption">{blitz ? t("blitz.finishingSub", { count: accepted }) : t("play.finishingSub")}</p>
+          <div className="play-finish__bar"><span style={{ width: `${blitz ? 100 : (accepted / DIGITS) * 100}%` }} /></div>
         </div>
       </main>
     );
@@ -508,7 +542,7 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
     );
   }
 
-  const digit = round.digits[index];
+  const digit = promptDigit(index, round.digits);
 
   return (
     <main className="field field--peach play-page">
@@ -517,7 +551,9 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
           <div className="hud">
             <div style={{ flex: 1 }}>
               <p className="label">
-                {t("play.round", { n: index + 1, total: DIGITS })}
+                {blitz
+                  ? t("blitz.hudLive", { accepted, seconds: timeLeft })
+                  : t("play.round", { n: index + 1, total: DIGITS })}
               </p>
               <div className="slots" aria-hidden="true">
                 {Array.from({ length: DIGITS }, (_, i) => (
@@ -538,20 +574,22 @@ export default function PlayClient({ name, fresh = false }: { name: string; fres
         <h1 className="play-prompt">{t("play.draw", { digit })}</h1>
 
         {resumed ? <p className="play-resume" role="status">{t("play.resumedHint")}</p> : null}
-        {receipt ? (
-          <div className={`play-receipt ${receipt.kind === "ok" ? "is-ok" : receipt.kind === "bad" ? "is-bad" : "is-checking"}`} role={receipt.kind === "bad" ? "alert" : "status"} aria-live="polite">
-            <div>
-              <span className="label">{t("play.digitOf", { n: index + 1, total: DIGITS })}</span>
-              <strong>{receipt.kind === "ok" ? t("play.acceptedNow") : receipt.kind === "bad" ? t("play.notSaved") : t("play.checking")}</strong>
+        <div className="play-receipt-slot">
+          {receipt ? (
+            <div className={`play-receipt ${receipt.kind === "ok" ? "is-ok" : receipt.kind === "bad" ? "is-bad" : "is-checking"}`} role={receipt.kind === "bad" ? "alert" : "status"} aria-live="polite">
+              <div>
+                <span className="label">{blitz ? t("blitz.digitOf", { n: index + 1 }) : t("play.digitOf", { n: index + 1, total: DIGITS })}</span>
+                <strong>{receipt.kind === "ok" ? t("play.acceptedNow") : receipt.kind === "bad" ? t("play.notSaved") : t("play.checking")}</strong>
+              </div>
+              <span>{blitz ? accepted : `${accepted}/${DIGITS}`}</span>
+              {receipt.kind === "bad" ? (
+                <button type="button" className="btn btn--primary" onClick={() => { setReceipt(null); setError(""); }}>
+                  {t("play.drawAgain")}
+                </button>
+              ) : null}
             </div>
-            <span>{accepted}/{DIGITS}</span>
-            {receipt.kind === "bad" ? (
-              <button type="button" className="btn btn--primary" onClick={() => { setReceipt(null); setError(""); }}>
-                {t("play.drawAgain")}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+          ) : <div className="play-receipt-placeholder" aria-hidden="true" />}
+        </div>
 
         <div className="canvas-frame">
           <div className="canvas-wrap">

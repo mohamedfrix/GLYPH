@@ -1,4 +1,5 @@
 import { dbAll, dbOne, dbQuery } from "@/lib/db";
+import { purgeExpiredModels } from "@/lib/model-ttl";
 
 export type UserRecord = {
   id: string;
@@ -137,12 +138,13 @@ export async function getPlatformStats(): Promise<{
   models: number;
   perLabel: { label: number; n: number }[];
 }> {
+  await purgeExpiredModels();
   const [accepted, players, models, perLabel] = await Promise.all([
-    dbOne<{ n: number }>(`SELECT count() AS n FROM submission WHERE status = "accepted" GROUP ALL;`),
+    dbOne<{ n: number }>(`SELECT count() AS n FROM submission WHERE status = "accepted" AND round.mode != "boss" GROUP ALL;`),
     dbOne<{ n: number }>(`SELECT count() AS n FROM user GROUP ALL;`),
-    dbOne<{ n: number }>(`SELECT count() AS n FROM model_run GROUP ALL;`),
+    dbOne<{ n: number }>(`SELECT count() AS n FROM model_run WHERE created_at > time::now() - 6h GROUP ALL;`),
     dbAll<{ label: number; n: number }>(
-      `SELECT label, count() AS n FROM submission WHERE status = "accepted" GROUP BY label;`,
+      `SELECT label, count() AS n FROM submission WHERE status = "accepted" AND round.mode != "boss" GROUP BY label;`,
     ),
   ]);
 
@@ -155,30 +157,57 @@ export async function getPlatformStats(): Promise<{
 }
 
 export async function getUserDigits(userId: string): Promise<number> {
-  const result = await dbOne<{ n: number }>(
-    `SELECT count() AS n FROM submission WHERE user = type::record($id) AND status = "accepted" GROUP ALL;`,
-    { id: userId },
-  );
-  return result?.n ?? 0;
+  const [submission, challenge] = await Promise.all([
+    dbOne<{ n: number }>(
+      `SELECT count() AS n FROM submission WHERE user = type::record($id) AND status = "accepted" AND round.mode != "boss" GROUP ALL;`,
+      { id: userId },
+    ),
+    dbOne<{ n: number }>(
+      `SELECT count() AS n FROM challenge_sample WHERE user = type::record($id) AND status = "accepted" GROUP ALL;`,
+      { id: userId },
+    ),
+  ]);
+  return (submission?.n ?? 0) + (challenge?.n ?? 0);
 }
 
 export async function getUserDigitsToday(userId: string): Promise<number> {
-  const result = await dbOne<{ n: number }>(
-    `SELECT count() AS n FROM submission
-      WHERE user = type::record($id) AND status = "accepted" AND created_at >= time::now() - 1d
-      GROUP ALL;`,
-    { id: userId },
-  );
-  return result?.n ?? 0;
+  const [submission, challenge] = await Promise.all([
+    dbOne<{ n: number }>(
+      `SELECT count() AS n FROM submission
+        WHERE user = type::record($id) AND status = "accepted" AND round.mode != "boss" AND created_at >= time::now() - 1d
+        GROUP ALL;`,
+      { id: userId },
+    ),
+    dbOne<{ n: number }>(
+      `SELECT count() AS n FROM challenge_sample
+        WHERE user = type::record($id) AND status = "accepted" AND created_at >= time::now() - 1d
+        GROUP ALL;`,
+      { id: userId },
+    ),
+  ]);
+  return (submission?.n ?? 0) + (challenge?.n ?? 0);
 }
 
 export async function getUserDatasetCounts(userId: string): Promise<{ label: number; n: number }[]> {
-  return dbAll<{ label: number; n: number }>(
-    `SELECT label, count() AS n FROM submission
-      WHERE user = type::record($id) AND status = "accepted"
-      GROUP BY label ORDER BY label ASC;`,
-    { id: userId },
-  );
+  const [submission, challenge] = await Promise.all([
+    dbAll<{ label: number; n: number }>(
+      `SELECT label, count() AS n FROM submission
+        WHERE user = type::record($id) AND status = "accepted" AND round.mode != "boss"
+        GROUP BY label ORDER BY label ASC;`,
+      { id: userId },
+    ),
+    dbAll<{ label: number; n: number }>(
+      `SELECT label, count() AS n FROM challenge_sample
+        WHERE user = type::record($id) AND status = "accepted"
+        GROUP BY label ORDER BY label ASC;`,
+      { id: userId },
+    ),
+  ]);
+  const merged = new Map<number, number>();
+  for (const row of [...submission, ...challenge]) merged.set(row.label, (merged.get(row.label) ?? 0) + row.n);
+  return Array.from(merged.entries())
+    .map(([label, n]) => ({ label, n }))
+    .sort((a, b) => a.label - b.label);
 }
 
 export async function getUserRank(xp: number): Promise<number> {
@@ -200,16 +229,22 @@ export async function getLeaderboard(
 }
 
 export async function getUserBestModel(userId: string): Promise<ModelRun | null> {
+  await purgeExpiredModels();
   return dbOne<ModelRun>(
-    `SELECT * FROM model_run WHERE user = type::record($id) ORDER BY accuracy DESC LIMIT 1;`,
+    `SELECT * FROM model_run
+      WHERE user = type::record($id) AND created_at > time::now() - 6h
+      ORDER BY accuracy DESC LIMIT 1;`,
     { id: userId },
   );
 }
 
 export async function getModelLeaderboard(limit = 10): Promise<ModelRun[]> {
+  await purgeExpiredModels();
   return dbAll<ModelRun>(
     `SELECT *, user.name AS user_name, user.avatar_seed AS avatar_seed
-      FROM model_run ORDER BY accuracy DESC, created_at ASC LIMIT $limit;`,
+      FROM model_run
+      WHERE created_at > time::now() - 6h
+      ORDER BY accuracy DESC, created_at ASC LIMIT $limit;`,
     { limit },
   );
 }
@@ -247,15 +282,24 @@ export type DatasetLeaderboardRow = {
 };
 
 export async function getDatasetLeaderboard(limit = 20): Promise<DatasetLeaderboardRow[]> {
-  const rows = await dbAll<{ user: string; digits: number }>(
-    `SELECT user, count() AS digits
-      FROM submission
-      WHERE status = "accepted"
-      GROUP BY user
-      ORDER BY digits DESC
-      LIMIT $limit;`,
-    { limit },
-  );
+  const [submissionRows, challengeRows] = await Promise.all([
+    dbAll<{ user: string; digits: number }>(
+      `SELECT user, count() AS digits
+        FROM submission WHERE status = "accepted" AND round.mode != "boss" GROUP BY user;`,
+    ),
+    dbAll<{ user: string; digits: number }>(
+      `SELECT user, count() AS digits
+        FROM challenge_sample WHERE status = "accepted" GROUP BY user;`,
+    ),
+  ]);
+  const totals = new Map<string, number>();
+  for (const row of [...submissionRows, ...challengeRows]) {
+    totals.set(row.user, (totals.get(row.user) ?? 0) + Number(row.digits));
+  }
+  const rows = Array.from(totals.entries())
+    .map(([user, digits]) => ({ user, digits }))
+    .sort((a, b) => b.digits - a.digits)
+    .slice(0, limit);
   if (rows.length === 0) return [];
   const users = await dbAll<{ id: string; name: string; avatar_seed: string | null }>(
     `SELECT id, name, avatar_seed FROM user WHERE id IN $ids;`,

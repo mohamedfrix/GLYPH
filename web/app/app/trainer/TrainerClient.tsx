@@ -5,9 +5,15 @@ import ConsentBanner from "@/components/ConsentBanner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LayersModel } from "@tensorflow/tfjs";
 import { useT } from "@/components/I18nProvider";
+import { markTrainerResultsReady } from "@/lib/onboarding";
+import { float32ToBase64, type ModelArchitecture, type SerializedWeight } from "@/lib/model-format";
+import { backendFromLocation, prepareBackend, type BackendChoice } from "@/lib/tf-backend";
+import { advancedSpec, presetSpec, type ModelSpec } from "@/lib/model-specs";
+import ModelDetailsModal from "@/components/ModelDetailsModal";
 
 type Tf = typeof import("@tensorflow/tfjs");
-type Sample = { label: number; values: Float32Array; source: "starter" | "user" };
+type Sample = { label: number; values: Float32Array; source: "starter" | "user" | "evaluation" };
+type EvalSource = "mnist" | "public" | "personal" | "local";
 type Preset = "seedling" | "lab" | "wide";
 type Layer =
   | { id: number; type: "conv"; filters: number; kernel: number }
@@ -70,7 +76,7 @@ async function starterSamples(): Promise<Sample[]> {
   const images = await Promise.all(
     Array.from({ length: 10 }, (_, digit) => loadImage(`/digits/hand-${digit}-canvas-ink.svg`)),
   );
-  const variants = Array.from({ length: 20 }, (_, index) => {
+  const variants = Array.from({ length: 5 }, (_, index) => {
     const rotate = ((index % 10) - 5) * 2.2;
     const scale = 0.88 + ((index * 7) % 10) * 0.024;
     const dx = ((index % 5) - 2) * 0.8;
@@ -82,6 +88,23 @@ async function starterSamples(): Promise<Sample[]> {
       samples.push({ label, values: pixelsFrom(image, rotate, scale, dx, dy), source: "starter" });
     }
   });
+  // Bootstrap with real MNIST training digits. The separate MNIST test
+  // fixture remains held out for evaluation.
+  try {
+    const response = await fetch("/mnist/mnist-train.json", { cache: "force-cache" });
+    if (response.ok) {
+      const fixture = (await response.json()) as { samples?: { label: number; values: number[] }[] };
+      const added = new Map<number, number>();
+      for (const sample of fixture.samples ?? []) {
+        const count = added.get(sample.label) ?? 0;
+        if (count >= 10) continue;
+        added.set(sample.label, count + 1);
+        samples.push({ label: sample.label, values: new Float32Array(sample.values), source: "starter" });
+      }
+    }
+  } catch {
+    // Keep the hand-drawn starter variants if the fixture is unavailable.
+  }
   return samples;
 }
 
@@ -116,7 +139,7 @@ function buildPreset(tf: Tf, preset: Preset, lr: number): LayersModel {
     model.add(tf.layers.conv2d({ inputShape: [28, 28, 1], filters: 8, kernelSize: 3, activation: "relu", padding: "same" }));
     model.add(tf.layers.maxPooling2d({ poolSize: 2 }));
     model.add(tf.layers.flatten());
-    model.add(tf.layers.dense({ units: 32, activation: "relu" }));
+    model.add(tf.layers.dense({ units: 24, activation: "relu" }));
     model.add(tf.layers.dense({ units: 10, activation: "softmax" }));
   } else if (preset === "wide") {
     model.add(tf.layers.conv2d({ inputShape: [28, 28, 1], filters: 32, kernelSize: 3, activation: "relu", padding: "same" }));
@@ -144,6 +167,7 @@ function buildPreset(tf: Tf, preset: Preset, lr: number): LayersModel {
 function buildAdvanced(tf: Tf, advanced: Advanced): LayersModel {
   const model = tf.sequential();
   let needsInput = true;
+  let flattened = false;
 
   for (const layer of advanced.layers) {
     if (layer.type === "conv") {
@@ -158,16 +182,22 @@ function buildAdvanced(tf: Tf, advanced: Advanced): LayersModel {
       );
       model.add(tf.layers.maxPooling2d({ poolSize: 2 }));
       needsInput = false;
+      flattened = false;
     } else {
       if (needsInput) {
         model.add(tf.layers.flatten({ inputShape: [28, 28, 1] }));
         needsInput = false;
+        flattened = true;
+      } else if (!flattened) {
+        model.add(tf.layers.flatten());
+        flattened = true;
       }
       model.add(tf.layers.dense({ units: Math.max(4, Math.min(256, layer.units)), activation: "relu" }));
     }
   }
 
   if (needsInput) model.add(tf.layers.flatten({ inputShape: [28, 28, 1] }));
+  else if (!flattened) model.add(tf.layers.flatten());
   if (advanced.dropout > 0) model.add(tf.layers.dropout({ rate: Math.min(0.8, advanced.dropout) }));
   model.add(tf.layers.dense({ units: 10, activation: "softmax" }));
   compile(tf, model, advanced.optimizer, advanced.lr);
@@ -352,6 +382,10 @@ export default function TrainerClient() {
   const [starter, setStarter] = useState<Sample[]>([]);
   const [starterLoading, setStarterLoading] = useState(true);
   const [loadingData, setLoadingData] = useState(true);
+  const [evalSamples, setEvalSamples] = useState<Sample[]>([]);
+  const [evalSource, setEvalSource] = useState<EvalSource>("local");
+  const [evalCount, setEvalCount] = useState(0);
+  const [evalLoading, setEvalLoading] = useState(true);
   const [training, setTraining] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<History>({ loss: [], acc: [], valLoss: [], valAcc: [] });
@@ -360,9 +394,16 @@ export default function TrainerClient() {
   const [samples, setSamples] = useState<{ trueLabel: number; predicted: number; values: Float32Array }[]>([]);
   const [params, setParams] = useState(0);
   const [backend, setBackend] = useState("—");
+  const [backendChoice, setBackendChoice] = useState<BackendChoice>(() => backendFromLocation());
   const [datasetSize, setDatasetSize] = useState(0);
   const [saved, setSaved] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [entering, setEntering] = useState(false);
+  const savingRef = useRef(false);
+  const enteringRef = useRef(false);
+  const [savedModelId, setSavedModelId] = useState("");
+  const [details, setDetails] = useState<ModelSpec | null>(null);
   const [modelName, setModelName] = useState("ORACLE v1");
   const [advanced, setAdvanced] = useState<Advanced>({
     layers: [
@@ -391,6 +432,52 @@ export default function TrainerClient() {
       .catch(() => null)
       .finally(() => {
         if (!cancelled) setLoadingData(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/training/evaluation", { cache: "no-store" })
+      .then((response) => response.json())
+      .then(async (data: { source?: string; publicCount?: number; samples?: { label: number; image: string }[] }) => {
+        if (cancelled) return;
+        setEvalCount(data.publicCount ?? 0);
+        if (data.source === "public" && Array.isArray(data.samples) && data.samples.length >= 10) {
+          const decoded: Sample[] = [];
+          for (const item of data.samples) {
+            try {
+              const image = await loadImage(item.image);
+              decoded.push({ label: item.label, values: pixelsFrom(image), source: "evaluation" });
+            } catch {
+              // Ignore a broken public image and continue with the rest.
+            }
+          }
+          if (decoded.length >= 10) {
+            setEvalSamples(shuffled(decoded));
+            setEvalSource("public");
+            return;
+          }
+        }
+        const fixture = await fetch("/mnist/mnist-eval.json", { cache: "force-cache" }).then((response) => response.json()) as {
+          samples?: { label: number; values: number[] }[];
+        };
+        if (cancelled) return;
+        const decoded = (fixture.samples ?? []).map((sample) => ({
+          label: sample.label,
+          values: new Float32Array(sample.values),
+          source: "evaluation" as const,
+        }));
+        setEvalSamples(shuffled(decoded));
+        setEvalSource(decoded.length >= 10 ? "mnist" : "local");
+      })
+      .catch(() => {
+        if (!cancelled) setEvalSource("local");
+      })
+      .finally(() => {
+        if (!cancelled) setEvalLoading(false);
       });
     return () => {
       cancelled = true;
@@ -466,23 +553,49 @@ export default function TrainerClient() {
 
     try {
       const tf = (await import("@tensorflow/tfjs")) as Tf;
-      await tf.setBackend("cpu");
-      await tf.ready();
-      setBackend(tf.getBackend());
+      const chosen = await prepareBackend(tf, backendChoice);
+      setBackend(chosen);
       modelRef.current?.dispose();
       const model = mode === "advanced" ? buildAdvanced(tf, advanced) : buildPreset(tf, preset, 0.001);
       modelRef.current = model;
       setParams(model.countParams());
 
-      // Keep validation independent from the augmented starter variants.
-      // Prefer a stratified hold-out of the player's own drawings; only fall
-      // back to one held-out starter variant per class when there are too few.
+      // Evaluation priority: the player's own held-out drawings when they
+      // can cover all classes; then MNIST/public fallback; then local hold-out.
       const userPool = shuffled(collected.filter((sample) => sample.source === "user"));
       const starterPool = collected.filter((sample) => sample.source === "starter");
       let valSamples: Sample[] = [];
       let trainSamples: Sample[] = [];
 
-      if (userPool.length >= 10) {
+      const personalVal: Sample[] = [];
+      const personalTrain: Sample[] = [];
+      if (userPool.length >= 50) {
+        const byClass = new Map<number, Sample[]>();
+        for (const sample of userPool) {
+          const group = byClass.get(sample.label) ?? [];
+          group.push(sample);
+          byClass.set(sample.label, group);
+        }
+        if (byClass.size === 10) {
+          for (const group of byClass.values()) {
+            const holdout = Math.max(1, Math.round(group.length * 0.2));
+            personalVal.push(...group.slice(0, holdout));
+            personalTrain.push(...group.slice(holdout));
+          }
+        }
+      }
+
+      if (personalVal.length >= 10) {
+        valSamples = personalVal;
+        // Personal drawings get double weight so 400+ seed rows do not drown
+        // out the player's contribution.
+        trainSamples = [...starterPool, ...personalTrain, ...personalTrain];
+        setEvalSamples(personalVal);
+        setEvalSource("personal");
+      } else if (evalSamples.length >= 10) {
+        valSamples = evalSamples;
+        trainSamples = [...starterPool, ...userPool, ...userPool];
+      } else if (userPool.length >= 10) {
         const byLabel = new Map<number, Sample[]>();
         for (const sample of userPool) {
           const group = byLabel.get(sample.label) ?? [];
@@ -497,8 +610,6 @@ export default function TrainerClient() {
         valSamples = heldOut.length >= 5 ? heldOut : userPool.slice(-Math.max(1, Math.floor(userPool.length * 0.2)));
         const valSet = new Set(valSamples);
         trainSamples = [...starterPool, ...userPool.filter((sample) => !valSet.has(sample) && !heldIds.has(sample))];
-        // If the fallback was used, remove those from train too.
-        trainSamples = [...starterPool, ...userPool.filter((sample) => !valSet.has(sample))];
       } else {
         valSamples = starterPool.filter((_, index) => index % 20 === 19);
         const valSet = new Set(valSamples);
@@ -534,7 +645,7 @@ export default function TrainerClient() {
       }
 
       const batchSize = mode === "advanced" ? advanced.batch : 32;
-      const epochCount = mode === "advanced" ? epochs : preset === "wide" ? 4 : epochs;
+      const epochCount = epochs;
 
       for (let epoch = 1; epoch <= epochCount; epoch += 1) {
         if (cancelRef.current) break;
@@ -588,13 +699,21 @@ export default function TrainerClient() {
         body: JSON.stringify({ kind: "train" }),
       }).catch(() => null);
 
-      const predicted = model.predict(vxs) as import("@tensorflow/tfjs").Tensor;
-      const predictedLabels = Array.from(predicted.argMax(1).dataSync());
-      predicted.dispose();
+      // WebGPU can fail on a single large predict batch after training.
+      // Predict one sample at a time so the results/confusion view is robust.
+      const predictedLabels: number[] = [];
+      for (const sample of valSamples) {
+        const one = tf.tensor4d(new Float32Array(sample.values), [1, 28, 28, 1]);
+        const prediction = model.predict(one) as import("@tensorflow/tfjs").Tensor;
+        predictedLabels.push(Number(prediction.argMax(1).dataSync()[0] ?? 0));
+        prediction.dispose();
+        one.dispose();
+      }
       const matrix = Array.from({ length: 10 }, () => Array(10).fill(0));
       valSamples.forEach((sample, index) => {
         const predictedLabel = Number(predictedLabels[index] ?? 0);
-        matrix[sample.label][predictedLabel] += 1;
+        const row = matrix[sample.label];
+        if (row && row[predictedLabel] !== undefined) row[predictedLabel] += 1;
       });
       setConfusion(matrix);
       setSamples(
@@ -610,8 +729,10 @@ export default function TrainerClient() {
       vxs.dispose();
       vys.dispose();
       setStep(3);
-    } catch {
-      setError(t("trainer.trainError"));
+      markTrainerResultsReady();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setError(`${t("trainer.trainError")} ${message ? `(${message})` : ""}`);
       setTraining(false);
     } finally {
       setTraining(false);
@@ -620,9 +741,12 @@ export default function TrainerClient() {
 
   async function saveModel() {
     const model = modelRef.current;
-    if (!model || accuracy === null) return;
+    if (!model || accuracy === null || savingRef.current || enteringRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     setError("");
     try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       const key = `indexeddb://glyph-${Date.now()}`;
       await model.save(key);
       localStorage.setItem(
@@ -634,17 +758,48 @@ export default function TrainerClient() {
           preset: mode === "advanced" ? "custom" : preset,
           params,
           datasetSize,
+          createdAt: Date.now(),
         }),
       );
       setSaved(true);
     } catch {
       setError(t("trainer.saveError"));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   async function enterBoard() {
-    if (accuracy === null) return;
+    if (accuracy === null || enteringRef.current || savingRef.current) return;
+    enteringRef.current = true;
+    setEntering(true);
+    setError("");
     try {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const architecture: ModelArchitecture =
+        mode === "advanced"
+          ? {
+              kind: "advanced",
+              layers: advanced.layers.map((layer) =>
+                layer.type === "conv"
+                  ? { type: "conv" as const, filters: layer.filters, kernel: layer.kernel }
+                  : { type: "dense" as const, units: layer.units },
+              ),
+              dropout: advanced.dropout,
+              lr: advanced.lr,
+              batch: advanced.batch,
+              optimizer: advanced.optimizer,
+            }
+          : { kind: "basic", preset, version: 2 };
+      const trainedModel = modelRef.current;
+      const tensors = trainedModel?.getWeights() ?? [];
+      const weights: SerializedWeight[] = tensors.map((tensor, index) => ({
+        name: trainedModel?.weights[index]?.name ?? `weight_${index}`,
+        shape: tensor.shape as number[],
+        data: float32ToBase64(new Float32Array(tensor.dataSync())),
+      }));
+
       const response = await fetch("/api/models", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -654,12 +809,26 @@ export default function TrainerClient() {
           params,
           datasetSize,
           accuracy,
+          architecture: JSON.stringify(architecture),
+          weights: JSON.stringify(weights),
         }),
       });
-      if (!response.ok) throw new Error("model");
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string; count?: number; required?: number } | null;
+        if (payload?.error === "board_minimum") {
+          setError(t("trainer.boardMinimum", { count: payload.count ?? 0, required: payload.required ?? 50 }));
+          return;
+        }
+        throw new Error("model");
+      }
+      const data = (await response.json()) as { model?: { id?: string } };
+      setSavedModelId(data.model?.id ?? "");
       setEntered(true);
     } catch {
-      setError(t("trainer.saveError"));
+      setError(t("trainer.enterError"));
+    } finally {
+      enteringRef.current = false;
+      setEntering(false);
     }
   }
 
@@ -705,7 +874,7 @@ export default function TrainerClient() {
               ))}
             </div>
             <p className="caption">{t("home.datasetHint")}</p>
-            <div className="trainer-choice">
+            <div className="trainer-choice" data-tour="trainer-starter">
               <label className="trainer-check">
                 <input type="checkbox" checked={useStarter} onChange={(event) => setUseStarter(event.target.checked)} />
                 <span>
@@ -715,9 +884,32 @@ export default function TrainerClient() {
               </label>
               <span className="chip">{starterLoading ? t("common.loading") : t("trainer.starterCount", { count: starter.length })}</span>
             </div>
+            <div className="trainer-eval-note">
+              <span className="chip">
+                {evalLoading
+                  ? t("common.loading")
+                  : evalSource === "public"
+                    ? t("trainer.evalPublic")
+                    : evalSource === "personal"
+                      ? t("trainer.evalPersonal")
+                      : evalSource === "mnist"
+                        ? t("trainer.evalMnist")
+                        : t("trainer.evalLocal")}
+              </span>
+              <p className="caption" style={{ margin: 0 }}>
+                {evalSource === "public"
+                  ? t("trainer.evalPublicHint", { count: evalSamples.length, public: evalCount })
+                  : evalSource === "personal"
+                    ? t("trainer.evalPersonalHint", { count: evalSamples.length })
+                    : evalSource === "mnist"
+                      ? t("trainer.evalMnistHint", { count: evalSamples.length, public: evalCount })
+                      : t("trainer.evalLocalHint")}
+              </p>
+            </div>
+
             <div className="trainer-actions">
               <Link className="btn" href="/app/play">{t("trainer.drawMore")} →</Link>
-              <button className="btn btn--primary" type="button" onClick={() => setStep(1)}>{t("common.continue")}</button>
+              <button className="btn btn--primary" type="button" data-tour="trainer-continue" onClick={() => setStep(1)}>{t("common.continue")}</button>
             </div>
           </section>
         ) : null}
@@ -728,7 +920,7 @@ export default function TrainerClient() {
               <h2>{t("trainer.model")}</h2>
               <div className="segmented" role="group" aria-label={t("trainer.model")}>
                 <button type="button" aria-pressed={mode === "basic"} onClick={() => setMode("basic")}>{t("trainer.basic")}</button>
-                <button type="button" aria-pressed={mode === "advanced"} onClick={() => setMode("advanced")}>{t("trainer.advanced")}</button>
+                <button type="button" data-tour="trainer-advanced" aria-pressed={mode === "advanced"} onClick={() => setMode("advanced")}>{t("trainer.advanced")}</button>
               </div>
             </div>
 
@@ -740,17 +932,25 @@ export default function TrainerClient() {
                     ["lab", t("trainer.lab"), t("trainer.labNote")],
                     ["wide", t("trainer.wide"), t("trainer.wideNote")],
                   ] as const).map(([value, label, note]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={`trainer-preset ${preset === value ? "is-selected" : ""}`}
-                      onClick={() => setPreset(value)}
-                      aria-pressed={preset === value}
-                    >
-                      <strong>{label}</strong>
-                      <span>{note}</span>
-                      <small>{value === "wide" ? "~250k" : value === "lab" ? "~60k" : "~3k"} {t("common.params")}</small>
-                    </button>
+                    <div className="trainer-preset-wrap" key={value}>
+                      <button
+                        type="button"
+                        className={`trainer-preset ${preset === value ? "is-selected" : ""}`}
+                        onClick={() => setPreset(value)}
+                        aria-pressed={preset === value}
+                      >
+                        <strong>{label}</strong>
+                        <span>{note}</span>
+                        <small>{presetSpec(value).params?.toLocaleString("en-US")} {t("common.params")}</small>
+                      </button>
+                      <button
+                        type="button"
+                        className="trainer-preset__details"
+                        onClick={() => setDetails(presetSpec(value))}
+                      >
+                        {t("modelCard.details")}
+                      </button>
+                    </div>
                   ))}
                 </div>
                 <div className="trainer-row">
@@ -766,7 +966,32 @@ export default function TrainerClient() {
               </>
             ) : (
               <>
-                <p className="caption">{t("trainer.advancedNote")}</p>
+                <div className="row" style={{ justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <p className="caption" style={{ margin: 0 }}>{t("trainer.advancedNote")}</p>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() =>
+                      setDetails(
+                        advancedSpec({
+                          layers: advanced.layers.map((layer) =>
+                            layer.type === "conv"
+                              ? { type: "conv" as const, filters: layer.filters, kernel: layer.kernel }
+                              : { type: "dense" as const, units: layer.units },
+                          ),
+                          dropout: advanced.dropout,
+                          lr: advanced.lr,
+                          batch: advanced.batch,
+                          optimizer: advanced.optimizer,
+                          epochs,
+                          params: modelRef.current?.countParams(),
+                        }),
+                      )
+                    }
+                  >
+                    {t("modelCard.details")}
+                  </button>
+                </div>
                 <div className="trainer-layers">
                   {advanced.layers.map((layer) => (
                     <div className="trainer-layer" key={layer.id}>
@@ -797,9 +1022,26 @@ export default function TrainerClient() {
               </>
             )}
 
+            <div className="trainer-row" style={{ marginTop: 14 }}>
+              <label className="trainer-field">
+                <span>{t("trainer.backend")}</span>
+                <select
+                  value={backendChoice}
+                  onChange={(event) => setBackendChoice(event.target.value as BackendChoice)}
+                >
+                  <option value="auto">{t("trainer.backendAuto")}</option>
+                  <option value="webgpu">WebGPU</option>
+                  <option value="webgl">WebGL</option>
+                  <option value="wasm">WASM</option>
+                  <option value="cpu">CPU</option>
+                </select>
+                <small className="caption" style={{ marginTop: 2 }}>{t("trainer.backendHint")}</small>
+              </label>
+            </div>
+
             <div className="trainer-actions">
               <button className="btn" type="button" onClick={() => setStep(0)}>{t("common.back")}</button>
-              <button className="btn btn--primary" type="button" onClick={() => void train()} disabled={training}>
+              <button className="btn btn--primary" type="button" data-tour="trainer-start" onClick={() => void train()} disabled={training || evalLoading}>
                 {t("trainer.startTrain")} →
               </button>
             </div>
@@ -833,7 +1075,7 @@ export default function TrainerClient() {
         ) : null}
 
         {step === 3 && accuracy !== null ? (
-          <section className="trainer-panel">
+          <section className="trainer-panel" data-tour="trainer-result">
             <div className="trainer-panel__head">
               <h2>{t("trainer.done")}</h2>
               <span className="chip">{Math.round(accuracy * 100)}% {t("common.accuracy")}</span>
@@ -844,6 +1086,16 @@ export default function TrainerClient() {
                 <span className="label">{t("trainer.best")}</span>
                 <strong className="trainer-big-number">{Math.round(accuracy * 100)}%</strong>
                 <p className="caption">{t("trainer.params")}: {params.toLocaleString("en-US")} · {t("trainer.samples", { count: datasetSize })}</p>
+                <p className="caption">{t("trainer.engine")}: {backend}</p>
+                <p className="caption">
+                  {evalSource === "personal"
+                    ? t("trainer.evalPersonal")
+                    : evalSource === "public"
+                      ? t("trainer.evalPublic")
+                      : evalSource === "mnist"
+                        ? t("trainer.evalMnist")
+                        : t("trainer.evalLocal")}
+                </p>
                 <p className="caption">{t("trainer.boardNote")}</p>
               </div>
               <div className="trainer-charts">
@@ -902,15 +1154,48 @@ export default function TrainerClient() {
               </div>
             </div>
 
-            <div className="trainer-save">
+            <div className="trainer-save" data-tour="trainer-save">
               <label className="trainer-field">
                 <span>{t("trainer.modelName")}</span>
                 <input value={modelName} onChange={(event) => setModelName(event.target.value.slice(0, 60))} />
               </label>
-              <button className="btn" type="button" onClick={() => void saveModel()} disabled={saved}>{saved ? t("trainer.saved") : t("trainer.save")}</button>
-              <button className="btn btn--primary" type="button" onClick={() => void enterBoard()} disabled={entered}>{entered ? t("trainer.entered") : t("trainer.enterBoard")}</button>
+              <button
+                className={`btn ${saving ? "btn--loading" : ""}`}
+                type="button"
+                onClick={() => void saveModel()}
+                disabled={saved || saving || entering}
+                aria-busy={saving}
+              >
+                {saving ? <><span className="btn-spinner" aria-hidden="true" />{t("trainer.saving")}</> : saved ? t("trainer.saved") : t("trainer.save")}
+              </button>
+              <button
+                className={`btn btn--primary ${entering ? "btn--loading" : ""}`}
+                type="button"
+                data-tour="trainer-publish"
+                onClick={() => void enterBoard()}
+                disabled={entered || entering || saving}
+                aria-busy={entering}
+              >
+                {entering ? <><span className="btn-spinner" aria-hidden="true" />{t("trainer.entering")}</> : entered ? t("trainer.entered") : t("trainer.enterBoard")}
+              </button>
             </div>
-            {entered ? <p className="caption">{t("trainer.boardNote")}</p> : null}
+            <p className="caption">{t("models.ttlBody")}</p>
+            {userTotal < 50 ? (
+              <p className="caption">{t("trainer.boardMinimumHint", { count: userTotal, required: 50 })}</p>
+            ) : null}
+            {entered ? (
+              <p className="caption">
+                {t("trainer.boardNote")}
+                {savedModelId ? (
+                  <>
+                    {" "}
+                    <Link className="link" href={`/app/models/${savedModelId}`}>
+                      {t("trainer.modelCard")} →
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
           </section>
         ) : null}
 
@@ -921,7 +1206,7 @@ export default function TrainerClient() {
         {error ? <p className="auth-error">{error}</p> : null}
 
         {accuracy !== null ? (
-          <section className="trainer-panel trainer-test-panel">
+          <section className="trainer-panel trainer-test-panel" data-tour="trainer-test">
             <div className="trainer-panel__head">
               <h2>{t("trainer.test")}</h2>
               <span className="chip">{t("trainer.testHint")}</span>
@@ -930,6 +1215,13 @@ export default function TrainerClient() {
           </section>
         ) : null}
       </div>
+      {details ? (
+        <ModelDetailsModal
+          spec={details}
+          params={details.params}
+          onClose={() => setDetails(null)}
+        />
+      ) : null}
     </main>
   );
 }

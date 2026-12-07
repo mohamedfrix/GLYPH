@@ -74,16 +74,23 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
       return;
     }
     Promise.resolve()
-      .then(() => JSON.parse(raw) as { key: string; name: string })
-      .then((meta) =>
-        import("@tensorflow/tfjs").then(async (tf) => {
+      .then(() => JSON.parse(raw) as { key: string; name: string; createdAt?: number })
+      .then(async (meta) => {
+        if (!meta.createdAt || Date.now() - meta.createdAt > 6 * 60 * 60 * 1000) {
+          localStorage.removeItem("glyph_latest_model");
+          const tf = await import("@tensorflow/tfjs");
           await tf.ready();
-          const model = await tf.loadLayersModel(meta.key);
-          modelRef.current = model;
-          setModelName(meta.name || "ORACLE");
-          setReady(true);
-        }),
-      )
+          await tf.io.removeModel(meta.key).catch(() => undefined);
+          setNoModel(true);
+          return;
+        }
+        const tf = await import("@tensorflow/tfjs");
+        await tf.ready();
+        const model = await tf.loadLayersModel(meta.key);
+        modelRef.current = model;
+        setModelName(meta.name || "ORACLE");
+        setReady(true);
+      })
       .catch(() => setNoModel(true));
     return () => {
       modelRef.current?.dispose();
@@ -186,7 +193,7 @@ export default function BossClient({ initialTarget }: { initialTarget: number })
         body: JSON.stringify({ kind: "test" }),
       }).catch(() => null);
 
-      const roundResponse = await fetch("/api/rounds", { method: "POST" });
+      const roundResponse = await fetch("/api/rounds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "boss", target }) });
       const round = await roundResponse.json();
       if (!roundResponse.ok) throw new Error("round");
       const saveResponse = await fetch("/api/submissions", {
